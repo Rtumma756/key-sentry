@@ -5,8 +5,10 @@
 // Everything shown is fingerprints + prefix4-masked values only —
 // no raw key material ever reaches this page.
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import CounterBadge from "../components/CounterBadge";
+import AppShell from "../components/AppShell";
+import SortableTh, { type SortDir } from "../components/SortableTh";
 
 interface AgentCredential {
   provider: string;
@@ -37,6 +39,38 @@ export default function AgentsPage() {
     limit: number | null;
   } | null>(null);
   const [planName, setPlanName] = useState("Free");
+  const [agentQuery, setAgentQuery] = useState("");
+  const [agentSort, setAgentSort] = useState("name");
+  const [agentDir, setAgentDir] = useState<SortDir>("asc");
+
+  const visibleAgents = useMemo(() => {
+    const q = agentQuery.trim().toLowerCase();
+    const list = agents.filter(
+      (a) =>
+        !q ||
+        a.name.toLowerCase().includes(q) ||
+        a.type.toLowerCase().includes(q) ||
+        (a.owner ?? "").toLowerCase().includes(q) ||
+        (a.repo ?? "").toLowerCase().includes(q),
+    );
+    const dir = agentDir === "asc" ? 1 : -1;
+    return [...list].sort((a, b) => {
+      if (agentSort === "type")
+        return (a.type || "").localeCompare(b.type || "") * dir;
+      if (agentSort === "exposed")
+        return (a.exposedCount - b.exposedCount) * dir;
+      return a.name.localeCompare(b.name) * dir;
+    });
+  }, [agents, agentQuery, agentSort, agentDir]);
+
+  function handleAgentSort(key: string) {
+    if (agentSort === key) {
+      setAgentDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setAgentSort(key);
+      setAgentDir(key === "exposed" ? "desc" : "asc");
+    }
+  }
 
   useEffect(() => {
     fetch("/api/agents")
@@ -66,7 +100,8 @@ export default function AgentsPage() {
   const totalExposed = agents.reduce((sum, a) => sum + a.exposedCount, 0);
 
   return (
-    <main>
+    <AppShell>
+    <main className="app">
       <h1>Agent Identity</h1>
       <p className="muted">
         Which agent holds which credential — registered from the CLI with{" "}
@@ -102,18 +137,57 @@ export default function AgentsPage() {
               POST the output to <code>/api/agents</code>.
             </p>
           ) : (
-            <table className="savings-table">
-              <thead>
-                <tr>
-                  <th>Agent</th>
-                  <th>Type</th>
-                  <th>Credentials</th>
-                  <th>Exposed</th>
-                  <th>Owner</th>
-                </tr>
-              </thead>
-              <tbody>
-                {agents.map((agent) => (
+            <>
+              <div className="table-toolbar" aria-label="Filter agents">
+                <input
+                  type="text"
+                  value={agentQuery}
+                  onChange={(e) => setAgentQuery(e.target.value)}
+                  placeholder="Search name, type, owner, or repo…"
+                  aria-label="Search agents"
+                  spellCheck={false}
+                  autoComplete="off"
+                />
+                <span className="char-count">
+                  {visibleAgents.length} of {agents.length} shown
+                </span>
+              </div>
+              {visibleAgents.length === 0 ? (
+                <p className="muted">
+                  No agents match this search.
+                </p>
+              ) : (
+                <div className="table-scroll">
+                  <table className="savings-table data-table">
+                    <thead>
+                      <tr>
+                        <SortableTh
+                          label="Agent"
+                          sortKey="name"
+                          currentSort={agentSort}
+                          currentDir={agentDir}
+                          onSort={handleAgentSort}
+                        />
+                        <SortableTh
+                          label="Type"
+                          sortKey="type"
+                          currentSort={agentSort}
+                          currentDir={agentDir}
+                          onSort={handleAgentSort}
+                        />
+                        <th>Credentials</th>
+                        <SortableTh
+                          label="Exposed"
+                          sortKey="exposed"
+                          currentSort={agentSort}
+                          currentDir={agentDir}
+                          onSort={handleAgentSort}
+                        />
+                        <th>Owner</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleAgents.map((agent) => (
                   <tr key={agent.id}>
                     <td>
                       {agent.name}
@@ -145,12 +219,16 @@ export default function AgentsPage() {
                     <td>{agent.exposedCount}</td>
                     <td>{agent.owner || "unknown"}</td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
           )}
         </>
       )}
     </main>
+    </AppShell>
   );
 }

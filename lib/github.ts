@@ -75,11 +75,14 @@ function isTextFile(path: string, size: number): boolean {
   return TEXT_EXTENSIONS.has(base.slice(dot).toLowerCase());
 }
 
-/** Fetch a capped set of small text files from a public repo. */
+/** Fetch a capped set of small text files from a public repo.
+ * `signal` (optional) lets the caller stop the scan mid-flight — the
+ * loop checks it between files and each fetch passes it through. */
 export async function fetchRepoFiles(
   owner: string,
   repo: string,
   onProgress: (p: RepoScanProgress) => void,
+  signal?: AbortSignal,
 ): Promise<Array<{ name: string; text: string }>> {
   const meta = await githubJson<{ default_branch: string }>(
     `https://api.github.com/repos/${owner}/${repo}`,
@@ -104,6 +107,7 @@ export async function fetchRepoFiles(
 
   const files: Array<{ name: string; text: string }> = [];
   for (let i = 0; i < candidates.length; i++) {
+    signal?.throwIfAborted();
     const entry = candidates[i];
     onProgress({
       stage: `Fetching ${entry.path}`,
@@ -113,11 +117,16 @@ export async function fetchRepoFiles(
     try {
       const res = await fetch(
         `https://raw.githubusercontent.com/${owner}/${repo}/${encodeURIComponent(branch)}/${entry.path}`,
+        { signal },
       );
       if (!res.ok) continue;
       const text = await res.text();
       files.push({ name: entry.path, text });
-    } catch {
+    } catch (err) {
+      // A stop request must end the scan, not be swallowed as a skip.
+      if (err instanceof DOMException && err.name === "AbortError") {
+        throw err;
+      }
       // Skip unreadable files and keep going.
       continue;
     }

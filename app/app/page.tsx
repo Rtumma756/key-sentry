@@ -1,8 +1,11 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import UpgradeBanner from "../components/UpgradeBanner";
 import CounterBadge from "../components/CounterBadge";
+import Modal from "../components/Modal";
+import SortableTh, { type SortDir } from "../components/SortableTh";
+import { useToast } from "../components/Toast";
 import { DEMO_CODE, DEMO_EXPECTED_FINDINGS } from "@/lib/demo";
 import { fetchRepoFiles, parseRepoUrl } from "@/lib/github";
 import { buildMarkdownReport, remediationSteps } from "@/lib/remediation";
@@ -232,6 +235,41 @@ function VaultSection({
   const [revealed, setRevealed] = useState<{ id: string; value: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { pushToast } = useToast();
+  const [vaultQuery, setVaultQuery] = useState("");
+  const [vaultStatus, setVaultStatus] = useState("all");
+  const [vaultSort, setVaultSort] = useState("stored");
+  const [vaultDir, setVaultDir] = useState<SortDir>("desc");
+
+  const visibleEntries = useMemo(() => {
+    const q = vaultQuery.trim().toLowerCase();
+    const list = (entries ?? []).filter((e) => {
+      if (vaultStatus !== "all" && e.status !== vaultStatus) return false;
+      if (
+        q &&
+        !e.provider.toLowerCase().includes(q) &&
+        !e.masked.toLowerCase().includes(q) &&
+        !e.source.toLowerCase().includes(q) &&
+        !(e.file ?? "").toLowerCase().includes(q)
+      )
+        return false;
+      return true;
+    });
+    const dir = vaultDir === "asc" ? 1 : -1;
+    return [...list].sort((a, b) => {
+      if (vaultSort === "provider") return a.provider.localeCompare(b.provider) * dir;
+      return a.storedAt.localeCompare(b.storedAt) * dir;
+    });
+  }, [entries, vaultQuery, vaultStatus, vaultSort, vaultDir]);
+
+  function handleVaultSort(key: string) {
+    if (vaultSort === key) {
+      setVaultDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setVaultSort(key);
+      setVaultDir(key === "provider" ? "asc" : "desc");
+    }
+  }
 
   async function loadVault() {
     setLoading(true);
@@ -312,6 +350,7 @@ function VaultSection({
         setRevealed(null);
         loadVault();
         onVaultChange?.();
+        pushToast("Marked rotated in the vault.");
       }
     } catch {
       setError("Could not reach the vault API.");
@@ -348,6 +387,7 @@ function VaultSection({
         if (revealed?.id === entry.id) setRevealed(null);
         loadVault();
         onVaultChange?.();
+        pushToast("Removed from the vault.");
       }
     } catch {
       setError("Could not reach the vault API.");
@@ -450,19 +490,65 @@ function VaultSection({
               server vault.
             </p>
           ) : (
-            <table className="savings-table vault-table">
-              <thead>
-                <tr>
-                  <th>Provider</th>
-                  <th>Masked key</th>
-                  <th>Source</th>
-                  <th>Stored</th>
-                  <th>Status</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(entries ?? []).map((e) => (
+            <>
+              <div className="table-toolbar" aria-label="Filter vault entries">
+                <input
+                  type="text"
+                  value={vaultQuery}
+                  onChange={(e) => setVaultQuery(e.target.value)}
+                  placeholder="Search provider, key, or source…"
+                  aria-label="Search vault entries"
+                  spellCheck={false}
+                  autoComplete="off"
+                />
+                <label className="mask-toggle">
+                  Status:
+                  <select
+                    value={vaultStatus}
+                    onChange={(e) => setVaultStatus(e.target.value)}
+                    aria-label="Vault status filter"
+                  >
+                    <option value="all">All</option>
+                    <option value="active">Active</option>
+                    <option value="rotated">Rotated</option>
+                    <option value="expired">Expired</option>
+                  </select>
+                </label>
+                <span className="char-count">
+                  {visibleEntries.length} of {entries?.length ?? 0} shown
+                </span>
+              </div>
+              {visibleEntries.length === 0 ? (
+                <p className="muted">
+                  No vault entries match these filters.
+                </p>
+              ) : (
+                <div className="table-scroll">
+                  <table className="savings-table vault-table data-table">
+                    <thead>
+                      <tr>
+                        <SortableTh
+                          label="Provider"
+                          sortKey="provider"
+                          currentSort={vaultSort}
+                          currentDir={vaultDir}
+                          onSort={handleVaultSort}
+                        />
+                        <th>Masked key</th>
+                        <th>Source</th>
+                        <SortableTh
+                          label="Stored"
+                          sortKey="stored"
+                          currentSort={vaultSort}
+                          currentDir={vaultDir}
+                          onSort={handleVaultSort}
+                        />
+                        <th>Status</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleEntries.map((e) => (
                   <tr key={e.id}>
                     <td>{e.provider}</td>
                     <td>
@@ -505,9 +591,12 @@ function VaultSection({
                       </button>
                     </td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
           )}
           <details className="remediation">
             <summary>
@@ -543,11 +632,13 @@ function FindingCard({
   onStore,
   stored,
   storeBusy,
+  onDetails,
 }: {
   finding: Finding;
   onStore?: (f: Finding) => void;
   stored?: boolean;
   storeBusy?: boolean;
+  onDetails?: (f: Finding) => void;
 }) {
   const steps = remediationSteps(finding);
   return (
@@ -566,6 +657,13 @@ function FindingCard({
       </p>
       <div className="context-line">{finding.contextLine}</div>
       <div className="finding-actions">
+        <button
+          type="button"
+          className="btn-small"
+          onClick={() => onDetails?.(finding)}
+        >
+          Remediation steps ({steps.length})
+        </button>
         {finding.consoleUrl && (
           <a
             className="btn-small"
@@ -588,23 +686,90 @@ function FindingCard({
           </button>
         )}
       </div>
-      <details className="remediation">
-        <summary>Remediation checklist ({steps.length} steps)</summary>
-        <ol>
-          {steps.map((s) => (
-            <li key={s.title}>
-              <strong>{s.title}</strong>
-              <p>{s.detail}</p>
-              {s.link && (
-                <a href={s.link} target="_blank" rel="noreferrer">
-                  {s.linkLabel ?? s.link}
-                </a>
-              )}
-            </li>
-          ))}
-        </ol>
-      </details>
     </article>
+  );
+}
+
+// Full finding detail in a modal: masked key, context, plain-language
+// remediation checklist, revoke link, and the explicit store-in-vault
+// action. Same content the card used to show inline.
+function FindingDetailsModal({
+  finding,
+  onClose,
+  onStore,
+  stored,
+  storeBusy,
+}: {
+  finding: Finding | null;
+  onClose: () => void;
+  onStore?: (f: Finding) => void;
+  stored?: boolean;
+  storeBusy?: boolean;
+}) {
+  const steps = finding ? remediationSteps(finding) : [];
+  return (
+    <Modal
+      open={finding !== null}
+      onClose={onClose}
+      title={finding ? `${finding.provider} — ${finding.credType}` : "Finding"}
+      wide
+    >
+      {finding && (
+        <>
+          <p>
+            <span className={`severity-badge ${finding.severity}`}>
+              {finding.severity}
+            </span>{" "}
+            <span className="finding-meta">
+              Key: <code>{finding.maskedKey}</code> · {finding.source},
+              line {finding.lineNumber} · detected via {finding.via}
+            </span>
+          </p>
+          <div className="context-line">{finding.contextLine}</div>
+          <h3>What to do</h3>
+          <ol>
+            {steps.map((s) => (
+              <li key={s.title}>
+                <strong>{s.title}</strong>
+                <p>{s.detail}</p>
+                {s.link && (
+                  <a href={s.link} target="_blank" rel="noreferrer">
+                    {s.linkLabel ?? s.link}
+                  </a>
+                )}
+              </li>
+            ))}
+          </ol>
+          <div className="finding-actions">
+            {finding.consoleUrl && (
+              <a
+                className="btn-small"
+                href={finding.consoleUrl}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Revoke at {finding.provider}
+              </a>
+            )}
+            {onStore && (
+              <button
+                type="button"
+                className="btn-small"
+                disabled={stored || storeBusy}
+                onClick={() => onStore(finding)}
+                title="Sends this one key to the server-side encrypted vault (admin-only reveal). Explicit click only — nothing is stored automatically."
+              >
+                {stored
+                  ? "Stored in vault ✓"
+                  : storeBusy
+                    ? "Storing…"
+                    : "Store in vault"}
+              </button>
+            )}
+          </div>
+        </>
+      )}
+    </Modal>
   );
 }
 
@@ -652,6 +817,41 @@ function FingerprintSection() {
   const [newProvider, setNewProvider] = useState("");
   const [newLabel, setNewLabel] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const { pushToast } = useToast();
+  const [fpModalOpen, setFpModalOpen] = useState(false);
+  const [fpQuery, setFpQuery] = useState("");
+  const [fpStatus, setFpStatus] = useState("all");
+  const [fpSort, setFpSort] = useState("added");
+  const [fpDir, setFpDir] = useState<SortDir>("desc");
+
+  const visibleFingerprints = useMemo(() => {
+    const q = fpQuery.trim().toLowerCase();
+    const list = (fingerprints ?? []).filter((f) => {
+      if (fpStatus !== "all" && f.status !== fpStatus) return false;
+      if (
+        q &&
+        !f.fingerprint.toLowerCase().includes(q) &&
+        !f.provider.toLowerCase().includes(q) &&
+        !f.label.toLowerCase().includes(q)
+      )
+        return false;
+      return true;
+    });
+    const dir = fpDir === "asc" ? 1 : -1;
+    return [...list].sort((a, b) => {
+      if (fpSort === "provider") return a.provider.localeCompare(b.provider) * dir;
+      return a.createdAt.localeCompare(b.createdAt) * dir;
+    });
+  }, [fingerprints, fpQuery, fpStatus, fpSort, fpDir]);
+
+  function handleFpSort(key: string) {
+    if (fpSort === key) {
+      setFpDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setFpSort(key);
+      setFpDir(key === "provider" ? "asc" : "desc");
+    }
+  }
 
   async function loadFingerprints() {
     setLoading(true);
@@ -714,6 +914,8 @@ function FingerprintSection() {
         setNewFingerprint("");
         setNewProvider("");
         setNewLabel("");
+        setFpModalOpen(false);
+        pushToast("Fingerprint saved — now watching.");
         loadFingerprints();
       }
     } catch {
@@ -748,6 +950,7 @@ function FingerprintSection() {
       if (!res.ok) {
         setError(data.error ?? "Remove failed.");
       } else {
+        pushToast("Stopped watching that fingerprint.");
         loadFingerprints();
       }
     } catch {
@@ -770,52 +973,13 @@ function FingerprintSection() {
         <p className="progress-note">Loading fingerprints…</p>
       ) : (
         <>
-          <div className="vault-admin-row">
-            <input
-              type="text"
-              value={newFingerprint}
-              onChange={(e) => setNewFingerprint(e.target.value)}
-              placeholder="Fingerprint — 16 hex chars, e.g. c826852ab88147ba"
-              aria-label="Fingerprint (16 hex chars)"
-              spellCheck={false}
-              autoComplete="off"
-            />
-            <input
-              type="text"
-              value={newProvider}
-              onChange={(e) => setNewProvider(e.target.value)}
-              placeholder="Provider, e.g. Groq"
-              aria-label="Provider"
-              spellCheck={false}
-              autoComplete="off"
-            />
-            <input
-              type="text"
-              value={newLabel}
-              onChange={(e) => setNewLabel(e.target.value)}
-              placeholder="Label (optional), e.g. prod key rotated Nov 2026"
-              aria-label="Label (optional)"
-              spellCheck={false}
-              autoComplete="off"
-            />
-          </div>
-          <div className="vault-admin-row">
-            <input
-              type="password"
-              value={adminPass}
-              onChange={(e) => setAdminPass(e.target.value)}
-              placeholder="Admin passphrase (to add or remove)"
-              aria-label="Admin passphrase"
-              spellCheck={false}
-              autoComplete="off"
-            />
+          <div className="action-row" style={{ marginTop: 0 }}>
             <button
               type="button"
               className="btn-primary"
-              onClick={handleAdd}
-              disabled={busy !== null}
+              onClick={() => setFpModalOpen(true)}
             >
-              {busy === "add" ? "…" : "Watch fingerprint"}
+              Watch a fingerprint
             </button>
             <button
               type="button"
@@ -829,21 +993,68 @@ function FingerprintSection() {
           {fingerprints && fingerprints.length === 0 ? (
             <p className="muted">
               No fingerprints watched yet. Compute one with the CLI (
-              <code>fingerprint_watch.py hash</code>) and add it above.
+              <code>fingerprint_watch.py hash</code>) and add it with the
+              button above.
             </p>
           ) : (
-            <table className="savings-table vault-table">
-              <thead>
-                <tr>
-                  <th>Fingerprint</th>
-                  <th>Provider</th>
-                  <th>Label</th>
-                  <th>Added</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(fingerprints ?? []).map((f) => (
+            <>
+              <div className="table-toolbar" aria-label="Filter fingerprints">
+                <input
+                  type="text"
+                  value={fpQuery}
+                  onChange={(e) => setFpQuery(e.target.value)}
+                  placeholder="Search fingerprint, provider, or label…"
+                  aria-label="Search fingerprints"
+                  spellCheck={false}
+                  autoComplete="off"
+                />
+                <label className="mask-toggle">
+                  Status:
+                  <select
+                    value={fpStatus}
+                    onChange={(e) => setFpStatus(e.target.value)}
+                    aria-label="Fingerprint status filter"
+                  >
+                    <option value="all">All</option>
+                    <option value="active">Active</option>
+                    <option value="removed">Removed</option>
+                  </select>
+                </label>
+                <span className="char-count">
+                  {visibleFingerprints.length} of {fingerprints?.length ?? 0}{" "}
+                  shown
+                </span>
+              </div>
+              {visibleFingerprints.length === 0 ? (
+                <p className="muted">
+                  No fingerprints match these filters.
+                </p>
+              ) : (
+                <div className="table-scroll">
+                  <table className="savings-table vault-table data-table">
+                    <thead>
+                      <tr>
+                        <th>Fingerprint</th>
+                        <SortableTh
+                          label="Provider"
+                          sortKey="provider"
+                          currentSort={fpSort}
+                          currentDir={fpDir}
+                          onSort={handleFpSort}
+                        />
+                        <th>Label</th>
+                        <SortableTh
+                          label="Added"
+                          sortKey="added"
+                          currentSort={fpSort}
+                          currentDir={fpDir}
+                          onSort={handleFpSort}
+                        />
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleFingerprints.map((f) => (
                   <tr key={f.id}>
                     <td>
                       <code>{f.fingerprint}</code>
@@ -862,9 +1073,12 @@ function FingerprintSection() {
                       </button>
                     </td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
           )}
           <p className="muted">
             Alerts: a new match posts to the Slack-compatible webhook in
@@ -873,6 +1087,87 @@ function FingerprintSection() {
           </p>
         </>
       )}
+      <Modal
+        open={fpModalOpen}
+        onClose={() => setFpModalOpen(false)}
+        title="Watch a fingerprint"
+      >
+        <div className="modal-field">
+          <label htmlFor="fp-value">Fingerprint</label>
+          <input
+            id="fp-value"
+            type="text"
+            value={newFingerprint}
+            onChange={(e) => setNewFingerprint(e.target.value)}
+            placeholder="16 hex chars, e.g. c826852ab88147ba"
+            aria-label="Fingerprint (16 hex chars)"
+            spellCheck={false}
+            autoComplete="off"
+          />
+          <p className="field-hint">
+            SHA-256 of the key, first 16 chars. Compute one with the CLI:{" "}
+            <code>echo -n &apos;&lt;key&gt;&apos; | python3 fingerprint_watch.py hash</code>{" "}
+            — never paste a raw key here.
+          </p>
+        </div>
+        <div className="modal-field">
+          <label htmlFor="fp-provider">Provider</label>
+          <input
+            id="fp-provider"
+            type="text"
+            value={newProvider}
+            onChange={(e) => setNewProvider(e.target.value)}
+            placeholder="e.g. Groq"
+            aria-label="Provider"
+            spellCheck={false}
+            autoComplete="off"
+          />
+        </div>
+        <div className="modal-field">
+          <label htmlFor="fp-label">Label (optional)</label>
+          <input
+            id="fp-label"
+            type="text"
+            value={newLabel}
+            onChange={(e) => setNewLabel(e.target.value)}
+            placeholder="e.g. prod key rotated Nov 2026"
+            aria-label="Label (optional)"
+            spellCheck={false}
+            autoComplete="off"
+          />
+        </div>
+        <div className="modal-field">
+          <label htmlFor="fp-admin">Admin passphrase</label>
+          <input
+            id="fp-admin"
+            type="password"
+            value={adminPass}
+            onChange={(e) => setAdminPass(e.target.value)}
+            placeholder="Admin passphrase (to add)"
+            aria-label="Admin passphrase"
+            spellCheck={false}
+            autoComplete="off"
+          />
+        </div>
+        {error && <p className="error-banner">{error}</p>}
+        <div className="action-row">
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={handleAdd}
+            disabled={busy !== null}
+          >
+            {busy === "add" ? "…" : "Watch fingerprint"}
+          </button>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => setFpModalOpen(false)}
+          >
+            Cancel
+          </button>
+        </div>
+      </Modal>
     </section>
   );
 }
@@ -896,6 +1191,18 @@ function FindingsSection() {
     {},
   );
   const [historyBusy, setHistoryBusy] = useState<number | null>(null);
+  const { pushToast } = useToast();
+  const [matchSort, setMatchSort] = useState("lastSeen");
+  const [matchDir, setMatchDir] = useState<SortDir>("desc");
+
+  function handleMatchSort(key: string) {
+    if (matchSort === key) {
+      setMatchDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setMatchSort(key);
+      setMatchDir(key === "provider" ? "asc" : "desc");
+    }
+  }
 
   async function loadMatches() {
     setLoading(true);
@@ -945,7 +1252,7 @@ function FindingsSection() {
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return (matches ?? []).filter((m) => {
+    const list = (matches ?? []).filter((m) => {
       if (statusFilter !== "all" && m.status !== statusFilter) return false;
       if (providerFilter !== "all" && m.provider !== providerFilter)
         return false;
@@ -958,7 +1265,15 @@ function FindingsSection() {
         return false;
       return true;
     });
-  }, [matches, statusFilter, providerFilter, query]);
+    const dir = matchDir === "asc" ? 1 : -1;
+    return [...list].sort((a, b) => {
+      if (matchSort === "provider")
+        return a.provider.localeCompare(b.provider) * dir;
+      if (matchSort === "firstSeen")
+        return a.firstSeen.localeCompare(b.firstSeen) * dir;
+      return a.lastSeen.localeCompare(b.lastSeen) * dir;
+    });
+  }, [matches, statusFilter, providerFilter, query, matchSort, matchDir]);
 
   async function handleStatus(
     match: FingerprintMatch,
@@ -980,6 +1295,9 @@ function FindingsSection() {
       if (!res.ok) {
         setError(data.error ?? "Status change failed.");
       } else {
+        pushToast(
+          status === "resolved" ? "Finding resolved." : "Finding acknowledged.",
+        );
         loadMatches();
       }
     } catch {
@@ -1009,6 +1327,7 @@ function FindingsSection() {
       if (!res.ok) {
         setError(data.error ?? "Assign failed.");
       } else {
+        pushToast("Finding assigned.");
         // The assign response carries the updated status history — keep
         // it so the history row below shows the assignment right away.
         if (Array.isArray(data.history)) {
@@ -1153,19 +1472,38 @@ function FindingsSection() {
           status / provider.
         </p>
       ) : (
-        <table className="savings-table vault-table">
-          <thead>
-            <tr>
-              <th>Fingerprint</th>
-              <th>Provider</th>
-              <th>Seen in</th>
-              <th>First seen</th>
-              <th>Last seen</th>
-              <th>Status</th>
-              <th>Assignee</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
+        <div className="table-scroll">
+          <table className="savings-table vault-table data-table">
+            <thead>
+              <tr>
+                <th>Fingerprint</th>
+                <SortableTh
+                  label="Provider"
+                  sortKey="provider"
+                  currentSort={matchSort}
+                  currentDir={matchDir}
+                  onSort={handleMatchSort}
+                />
+                <th>Seen in</th>
+                <SortableTh
+                  label="First seen"
+                  sortKey="firstSeen"
+                  currentSort={matchSort}
+                  currentDir={matchDir}
+                  onSort={handleMatchSort}
+                />
+                <SortableTh
+                  label="Last seen"
+                  sortKey="lastSeen"
+                  currentSort={matchSort}
+                  currentDir={matchDir}
+                  onSort={handleMatchSort}
+                />
+                <th>Status</th>
+                <th>Assignee</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
           <tbody>
             {visible.map((m) => {
               const history = histories[m.id] ?? m.history ?? [];
@@ -1183,7 +1521,11 @@ function FindingsSection() {
                     </td>
                     <td>{m.firstSeen.slice(0, 19).replace("T", " ")}</td>
                     <td>{m.lastSeen.slice(0, 19).replace("T", " ")}</td>
-                    <td>{m.status}</td>
+                    <td>
+                      <span className={`status-badge ${m.status}`}>
+                        {m.status}
+                      </span>
+                    </td>
                     <td>{m.assignee || "—"}</td>
                     <td>
                       {m.status === "new" && (
@@ -1282,7 +1624,8 @@ function FindingsSection() {
               );
             })}
           </tbody>
-        </table>
+          </table>
+        </div>
       )}
       <p className="muted">
         The daily sweep re-checks open findings against the live file and
@@ -1301,11 +1644,22 @@ export default function Home() {
   const [repoUrl, setRepoUrl] = useState("");
   const [repoBusy, setRepoBusy] = useState(false);
   const [repoError, setRepoError] = useState<string | null>(null);
-  const [repoProgress, setRepoProgress] = useState<string | null>(null);
+  const [repoProgress, setRepoProgress] = useState<{
+    stage: string;
+    fetched: number;
+    total: number;
+  } | null>(null);
+  const repoAbortRef = useRef<AbortController | null>(null);
   const [storedIds, setStoredIds] = useState<string[]>([]);
   const [storeBusyId, setStoreBusyId] = useState<string | null>(null);
   const [storeNote, setStoreNote] = useState<string | null>(null);
   const [vaultSignal, setVaultSignal] = useState(0);
+  const { pushToast } = useToast();
+  const [findingSeverity, setFindingSeverity] = useState("all");
+  const [findingProvider, setFindingProvider] = useState("all");
+  const [findingSort, setFindingSort] = useState("severity");
+  const [findingView, setFindingView] = useState<"cards" | "table">("cards");
+  const [detailFinding, setDetailFinding] = useState<Finding | null>(null);
   // Masking mode for displayed keys. Default "prefix4" shows the first 4
   // chars and hides the rest. "ends" hides the first 5 and last 3 and shows
   // the middle — that exposes most of a key, so use it only when scanning
@@ -1363,6 +1717,29 @@ export default function Home() {
 
   const findings = result?.findings ?? [];
 
+  const findingProviders = useMemo(
+    () => [...new Set(findings.map((f) => f.provider))].sort((a, b) => a.localeCompare(b)),
+    [findings],
+  );
+
+  const visibleFindings = useMemo(() => {
+    const sevRank: Record<string, number> = { high: 0, medium: 1 };
+    const list = findings.filter(
+      (f) =>
+        (findingSeverity === "all" || f.severity === findingSeverity) &&
+        (findingProvider === "all" || f.provider === findingProvider),
+    );
+    return [...list].sort((a, b) => {
+      if (findingSort === "provider")
+        return a.provider.localeCompare(b.provider) || a.lineNumber - b.lineNumber;
+      if (findingSort === "line") return a.lineNumber - b.lineNumber;
+      return (
+        (sevRank[a.severity] ?? 2) - (sevRank[b.severity] ?? 2) ||
+        a.provider.localeCompare(b.provider)
+      );
+    });
+  }, [findings, findingSeverity, findingProvider, findingSort]);
+
   const bySeverity = useMemo(() => {
     const high = findings.filter((f) => f.severity === "high").length;
     const medium = findings.filter((f) => f.severity === "medium").length;
@@ -1375,6 +1752,12 @@ export default function Home() {
     setResult(r);
     setSourceLabel(label);
     setCopied(false);
+    pushToast(
+      r.findings.length === 0
+        ? "Scan complete — no leaked keys found."
+        : `Scan complete — ${r.findings.length} finding${r.findings.length === 1 ? "" : "s"} found.`,
+      r.findings.length === 0 ? "success" : "error",
+    );
   }
 
   function handleScan() {
@@ -1421,6 +1804,7 @@ export default function Home() {
         setStoreNote(
           `Stored ${finding.provider} key ${finding.maskedKey} in the vault.`,
         );
+        pushToast("Stored in the vault.");
         setVaultSignal((n) => n + 1);
       }
     } catch {
@@ -1440,6 +1824,7 @@ export default function Home() {
     try {
       await navigator.clipboard.writeText(md);
       setCopied(true);
+      pushToast("Remediation report copied to clipboard.");
       setTimeout(() => setCopied(false), 2500);
     } catch {
       // Clipboard unavailable — fall back to selecting nothing.
@@ -1457,13 +1842,22 @@ export default function Home() {
     }
     setRepoError(null);
     setRepoBusy(true);
-    setRepoProgress("Looking up repository…");
+    const controller = new AbortController();
+    repoAbortRef.current = controller;
+    setRepoProgress({ stage: "Looking up repository…", fetched: 0, total: 0 });
     try {
-      const files = await fetchRepoFiles(parsed.owner, parsed.repo, (p) => {
-        setRepoProgress(
-          `${p.stage} (${p.filesFetched}/${p.filesTotal} files)`,
-        );
-      });
+      const files = await fetchRepoFiles(
+        parsed.owner,
+        parsed.repo,
+        (p) => {
+          setRepoProgress({
+            stage: p.stage,
+            fetched: p.filesFetched,
+            total: p.filesTotal,
+          });
+        },
+        controller.signal,
+      );
       if (files.length === 0) {
         setRepoError(
           "No scannable text files found in this repo (capped at 25 files, 200 KB each).",
@@ -1480,25 +1874,37 @@ export default function Home() {
       setSourceLabel(`${parsed.owner}/${parsed.repo}`);
       setCopied(false);
       setRepoProgress(null);
-    } catch (err) {
-      setRepoError(
-        err instanceof Error ? err.message : "Could not scan the repository.",
+      pushToast(
+        r.findings.length === 0
+          ? `Repo scan complete — no leaked keys found in ${parsed.owner}/${parsed.repo}.`
+          : `Repo scan complete — ${r.findings.length} finding${r.findings.length === 1 ? "" : "s"} in ${parsed.owner}/${parsed.repo}.`,
+        r.findings.length === 0 ? "success" : "error",
       );
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        setRepoError("Scan stopped — partial results were discarded.");
+      } else {
+        setRepoError(
+          err instanceof Error ? err.message : "Could not scan the repository.",
+        );
+      }
       setRepoProgress(null);
     } finally {
       setRepoBusy(false);
+      repoAbortRef.current = null;
     }
+  }
+
+  function handleStopRepoScan() {
+    repoAbortRef.current?.abort();
   }
 
   return (
     <div className="app">
       <header className="app-header">
         <div className="brand-row">
-          <h1>KeySentry</h1>
+          <h1>Scanner</h1>
           <span className="client-badge">100% client-side</span>
-          <a href="/pricing" style={{ marginLeft: "auto" }}>
-            Pricing
-          </a>
         </div>
         <p className="tagline">
           Paste code, find leaked AI API keys, fix them.
@@ -1651,21 +2057,172 @@ export default function Home() {
                 >
                   {copied ? "Copied ✓" : "Copy remediation report (Markdown)"}
                 </button>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => window.print()}
+                >
+                  Print report
+                </button>
                 <span className="char-count">
                   Source: {sourceLabel} · keys are masked — full values are
                   never shown
                 </span>
               </div>
+              <div className="table-toolbar" aria-label="Filter findings">
+                <label className="mask-toggle">
+                  Severity:
+                  <select
+                    value={findingSeverity}
+                    onChange={(e) => setFindingSeverity(e.target.value)}
+                    aria-label="Finding severity filter"
+                  >
+                    <option value="all">All</option>
+                    <option value="high">High</option>
+                    <option value="medium">Medium</option>
+                  </select>
+                </label>
+                <label className="mask-toggle">
+                  Provider:
+                  <select
+                    value={findingProvider}
+                    onChange={(e) => setFindingProvider(e.target.value)}
+                    aria-label="Finding provider filter"
+                  >
+                    <option value="all">All providers</option>
+                    {findingProviders.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="mask-toggle">
+                  Sort:
+                  <select
+                    value={findingSort}
+                    onChange={(e) => setFindingSort(e.target.value)}
+                    aria-label="Finding sort order"
+                  >
+                    <option value="severity">Severity</option>
+                    <option value="provider">Provider</option>
+                    <option value="line">Line number</option>
+                  </select>
+                </label>
+                <span
+                  className="view-toggle"
+                  role="group"
+                  aria-label="Findings view"
+                >
+                  <button
+                    type="button"
+                    className={
+                      findingView === "cards" ? "view-toggle-active" : ""
+                    }
+                    aria-pressed={findingView === "cards"}
+                    onClick={() => setFindingView("cards")}
+                  >
+                    Cards
+                  </button>
+                  <button
+                    type="button"
+                    className={
+                      findingView === "table" ? "view-toggle-active" : ""
+                    }
+                    aria-pressed={findingView === "table"}
+                    onClick={() => setFindingView("table")}
+                  >
+                    Table
+                  </button>
+                </span>
+                <span className="char-count">
+                  {visibleFindings.length} of {findings.length} shown
+                </span>
+              </div>
               {storeNote && <p className="progress-note">{storeNote}</p>}
-              {findings.map((f) => (
-                <FindingCard
-                  key={f.id}
-                  finding={f}
-                  onStore={handleStoreFinding}
-                  stored={storedIds.includes(f.id)}
-                  storeBusy={storeBusyId === f.id}
-                />
-              ))}
+              {visibleFindings.length === 0 ? (
+                <p className="muted">
+                  No findings match these filters. Clear the severity or
+                  provider filter to see all {findings.length} finding(s).
+                </p>
+              ) : findingView === "table" ? (
+                <div className="table-scroll">
+                  <table className="savings-table data-table">
+                    <thead>
+                      <tr>
+                        <th>Severity</th>
+                        <th>Provider</th>
+                        <th>Key</th>
+                        <th>Source</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleFindings.map((f) => (
+                        <tr key={f.id}>
+                          <td>
+                            <span
+                              className={`severity-badge ${f.severity}`}
+                            >
+                              {f.severity}
+                            </span>
+                          </td>
+                          <td>
+                            {f.provider} — {f.credType}
+                          </td>
+                          <td>
+                            <code>{f.maskedKey}</code>
+                          </td>
+                          <td>
+                            {f.source}, line {f.lineNumber}
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              className="btn-small"
+                              onClick={() => setDetailFinding(f)}
+                            >
+                              Details
+                            </button>{" "}
+                            {f.consoleUrl && (
+                              <a
+                                className="btn-small"
+                                href={f.consoleUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                Revoke
+                              </a>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                visibleFindings.map((f) => (
+                  <FindingCard
+                    key={f.id}
+                    finding={f}
+                    onStore={handleStoreFinding}
+                    stored={storedIds.includes(f.id)}
+                    storeBusy={storeBusyId === f.id}
+                    onDetails={setDetailFinding}
+                  />
+                ))
+              )}
+              <FindingDetailsModal
+                finding={detailFinding}
+                onClose={() => setDetailFinding(null)}
+                onStore={handleStoreFinding}
+                stored={
+                  detailFinding
+                    ? storedIds.includes(detailFinding.id)
+                    : false
+                }
+                storeBusy={storeBusyId === detailFinding?.id}
+              />
             </>
           )}
 
@@ -1764,7 +2321,54 @@ export default function Home() {
             {repoBusy ? "Scanning…" : "Scan repo"}
           </button>
         </div>
-        {repoProgress && <p className="progress-note">{repoProgress}</p>}
+        {repoProgress && (
+          <div>
+            <div
+              className="progress"
+              role="progressbar"
+              aria-valuenow={
+                repoProgress.total > 0
+                  ? Math.round((repoProgress.fetched / repoProgress.total) * 100)
+                  : 0
+              }
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="Repository scan progress"
+            >
+              <div
+                className="progress-fill"
+                style={{
+                  width: `${
+                    repoProgress.total > 0
+                      ? Math.round(
+                          (repoProgress.fetched / repoProgress.total) * 100,
+                        )
+                      : 0
+                  }%`,
+                }}
+              />
+            </div>
+            <div className="progress-meta">
+              <span>{repoProgress.stage}</span>
+              <span>
+                {repoProgress.total > 0
+                  ? `${repoProgress.fetched} of ${repoProgress.total} files checked`
+                  : "Starting…"}
+              </span>
+            </div>
+          </div>
+        )}
+        {repoBusy && (
+          <div className="action-row" style={{ marginTop: 8 }}>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={handleStopRepoScan}
+            >
+              Stop scan
+            </button>
+          </div>
+        )}
         {repoError && <p className="error-banner">{repoError}</p>}
       </section>
 

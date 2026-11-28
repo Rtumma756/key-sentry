@@ -22,6 +22,7 @@
 
 import type { Metadata } from "next";
 import { getAllPlans } from "@/lib/plans";
+import ThemeToggle from "./components/ThemeToggle";
 
 export const metadata: Metadata = {
   title: "KeySentry — Stop worrying about leaked AI API keys",
@@ -57,7 +58,7 @@ export default function LandingPage() {
   const individual = plans.filter((t) => INDIVIDUAL_IDS.includes(t.id));
   const team = plans.filter((t) => !INDIVIDUAL_IDS.includes(t.id));
   return (
-    <div className="app">
+    <div className="app landing">
       <header className="app-header">
         <div className="brand-row">
           <h1>KeySentry</h1>
@@ -67,12 +68,13 @@ export default function LandingPage() {
             <a href="/app" className="btn-secondary" style={{ textDecoration: "none", padding: "6px 12px" }}>
               Open the scanner
             </a>
+            <ThemeToggle />
           </span>
         </div>
       </header>
 
       {/* Hero: the problem in one line, the fix in the next. */}
-      <section style={{ margin: "1.5rem 0 0 0" }}>
+      <section className="landing-hero" style={{ margin: "1.5rem 0 0 0" }}>
         <h1 style={{ margin: "0 0 0.75rem 0", fontSize: "2.1rem", lineHeight: 1.15 }}>
           A leaked API key is someone else&apos;s bill on your account.
         </h1>

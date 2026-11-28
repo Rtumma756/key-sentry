@@ -8,8 +8,9 @@
 
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import CounterBadge from "../components/CounterBadge";
+import AppShell from "../components/AppShell";
 
 interface AuditEvent {
   event_id?: string;
@@ -71,6 +72,25 @@ export default function AuditPage() {
   } | null>(null);
   const [planName, setPlanName] = useState("Free");
   const [upgradeNote, setUpgradeNote] = useState("");
+  const [eventQuery, setEventQuery] = useState("");
+  const [eventOrder, setEventOrder] = useState<"desc" | "asc">("desc");
+
+  const visibleEvents = useMemo(() => {
+    const q = eventQuery.trim().toLowerCase();
+    const list = events.filter(
+      (e) =>
+        !q ||
+        (e.event_type ?? "").toLowerCase().includes(q) ||
+        (e.tool ?? "").toLowerCase().includes(q) ||
+        (e.resource ?? "").toLowerCase().includes(q) ||
+        (e.agent_id ?? "").toLowerCase().includes(q) ||
+        (e.correlation_id ?? "").toLowerCase().includes(q),
+    );
+    const dir = eventOrder === "asc" ? 1 : -1;
+    return [...list].sort((a, b) =>
+      ((a.timestamp ?? "").localeCompare(b.timestamp ?? "")) * dir,
+    );
+  }, [events, eventQuery, eventOrder]);
 
   useEffect(() => {
     fetch("/api/usage/counters")
@@ -173,6 +193,7 @@ export default function AuditPage() {
   }
 
   return (
+    <AppShell>
     <main className="app">
       <header className="app-header">
         <h1>Agent audit trail</h1>
@@ -347,15 +368,47 @@ export default function AuditPage() {
           )}
 
           <section aria-label="Timeline">
-            <h2>Timeline ({events.length} events)</h2>
+            <h2>
+              Timeline ({visibleEvents.length}
+              {visibleEvents.length !== events.length
+                ? ` of ${events.length}`
+                : ""}{" "}
+              events)
+            </h2>
+            <div className="table-toolbar" aria-label="Filter timeline">
+              <input
+                type="text"
+                value={eventQuery}
+                onChange={(e) => setEventQuery(e.target.value)}
+                placeholder="Search event, tool, resource, agent, or run…"
+                aria-label="Search timeline events"
+                spellCheck={false}
+                autoComplete="off"
+              />
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() =>
+                  setEventOrder((o) => (o === "desc" ? "asc" : "desc"))
+                }
+                aria-label={`Timeline order: ${eventOrder === "desc" ? "newest first" : "oldest first"}. Activate to reverse.`}
+              >
+                {eventOrder === "desc" ? "Newest first ↓" : "Oldest first ↑"}
+              </button>
+            </div>
             {events.length === 0 ? (
               <p className="muted">
                 No events yet. Ingest events via POST /api/audit or the CLI
                 (`audit.py log`).
               </p>
+            ) : visibleEvents.length === 0 ? (
+              <p className="muted">
+                No events match this search. Clear it to see all{" "}
+                {events.length} event(s).
+              </p>
             ) : (
               <ol>
-                {events.map((event) => (
+                {visibleEvents.map((event) => (
                   <li key={event.event_id} style={{ marginBottom: 12 }}>
                     <div>
                       <code>{event.timestamp}</code> —{" "}
@@ -392,5 +445,6 @@ export default function AuditPage() {
         </>
       )}
     </main>
+    </AppShell>
   );
 }

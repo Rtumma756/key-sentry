@@ -24,9 +24,9 @@ export default function UpgradeBanner({
       role="note"
       aria-label="Upgrade prompt"
       style={{
-        border: "1px solid var(--hatch-widget-border)",
-        background: "var(--hatch-widget-surface-muted)",
-        color: "var(--hatch-widget-text)",
+        border: "1px solid var(--border)",
+        background: "var(--accent-bg)",
+        color: "var(--text)",
         borderRadius: "8px",
         padding: "0.75rem 1rem",
         margin: "0 0 1rem 0",
@@ -45,7 +45,7 @@ export default function UpgradeBanner({
       </p>
       <a
         href="/pricing"
-        style={{ color: "var(--hatch-widget-accent)", whiteSpace: "nowrap" }}
+        style={{ color: "var(--accent)", whiteSpace: "nowrap" }}
       >
         See upgrade options — {next.name} {next.price_label}
       </a>

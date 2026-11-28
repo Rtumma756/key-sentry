@@ -157,8 +157,14 @@ await check("agents route answers 503 when no DB is configured", () => {
 // --- Dashboard page shape --------------------------------------------------
 await check("agents page exists and renders the required columns", () => {
   assert.ok(existsSync(new URL("../app/agents/page.tsx", import.meta.url)));
+  // Columns render via the shared SortableTh component (label prop), so
+  // the page source carries the labels as props, not literal <th> text.
   for (const heading of ["Agent", "Type", "Credentials", "Exposed", "Owner"]) {
-    assert.ok(agentsPageSrc.includes(`<th>${heading}</th>`), heading);
+    assert.ok(
+      agentsPageSrc.includes(`label="${heading}"`) ||
+        agentsPageSrc.includes(`<th>${heading}</th>`),
+      heading,
+    );
   }
   assert.ok(agentsPageSrc.includes('fetch("/api/agents")'));
   assert.ok(agentsPageSrc.includes("exposedCount"));

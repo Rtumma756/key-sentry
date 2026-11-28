@@ -5,6 +5,8 @@
 
 import { useEffect, useState } from "react";
 import CounterBadge from "../components/CounterBadge";
+import AppShell from "../components/AppShell";
+import { useToast } from "../components/Toast";
 
 interface Counters {
   vibe_scans?: { used: number; limit: number | null };
@@ -21,6 +23,7 @@ export default function VibeScanPage() {
     reportId: string;
     summary: { total: number; bySeverity: Record<string, number> };
   } | null>(null);
+  const { pushToast } = useToast();
 
   useEffect(() => {
     let cancelled = false;
@@ -63,6 +66,7 @@ export default function VibeScanPage() {
       if (!res.ok) {
         setStage("");
         setError(data.error ?? "Scan failed.");
+        pushToast(data.error ?? "Scan failed.", "error");
         if (data.upgrade?.message) setUpgradeNote(data.upgrade.message);
         return;
       }
@@ -70,6 +74,13 @@ export default function VibeScanPage() {
       if (data.usage?.vibe_scans) {
         setCounters((prev) => ({ ...prev, vibe_scans: data.usage!.vibe_scans }));
       }
+      const total = data.summary?.total ?? 0;
+      pushToast(
+        total === 0
+          ? "Scan complete — no issues found."
+          : `Scan complete — ${total} finding${total === 1 ? "" : "s"}. Report ready.`,
+        total === 0 ? "success" : "info",
+      );
       setResult({
         reportId: data.reportId ?? "",
         summary: data.summary ?? { total: 0, bySeverity: {} },
@@ -77,10 +88,12 @@ export default function VibeScanPage() {
     } catch {
       setStage("");
       setError("Could not reach the scan service. Try again.");
+      pushToast("Could not reach the scan service.", "error");
     }
   }
 
   return (
+    <AppShell>
     <main style={{ maxWidth: 720, margin: "0 auto", padding: "2rem 1rem" }}>
       <h1>Vibe-code security scan</h1>
       <p>
@@ -130,7 +143,14 @@ export default function VibeScanPage() {
           {stage ? "Scanning…" : "Scan repo"}
         </button>
       </div>
-      {stage ? <p aria-live="polite">{stage}</p> : null}
+      {stage ? (
+        <div aria-live="polite">
+          <div className="progress" role="progressbar" aria-label="Vibe scan progress">
+            <div className="progress-indeterminate" />
+          </div>
+          <p className="progress-note">{stage}</p>
+        </div>
+      ) : null}
       {error ? (
         <p style={{ color: "var(--danger-text)" }} role="alert">
           {error}
@@ -165,5 +185,6 @@ export default function VibeScanPage() {
         Reports are shareable links and show masked values only.
       </p>
     </main>
+    </AppShell>
   );
 }

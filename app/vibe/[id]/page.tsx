@@ -4,7 +4,9 @@
 // table with masked values + fingerprints, plain-language fixes, and a
 // "share this report" copy button. Masked-only, always.
 
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useMemo, useState } from "react";
+import AppShell from "../../components/AppShell";
+import { useToast } from "../../components/Toast";
 
 interface VibeFinding {
   id: string;
@@ -29,13 +31,6 @@ interface VibeReport {
   createdAt: string;
 }
 
-const SEVERITY_COLORS: Record<string, string> = {
-  critical: "var(--danger-text)",
-  high: "var(--danger-text)",
-  medium: "var(--warn-text)",
-  low: "var(--muted)",
-};
-
 export default function VibeReportPage({
   params,
 }: {
@@ -45,6 +40,27 @@ export default function VibeReportPage({
   const [report, setReport] = useState<VibeReport | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const { pushToast } = useToast();
+  const [sevFilter, setSevFilter] = useState("all");
+  const [reportQuery, setReportQuery] = useState("");
+
+  const visibleFindings = useMemo(() => {
+    const q = reportQuery.trim().toLowerCase();
+    return (report?.findings ?? []).filter(
+      (f) =>
+        (sevFilter === "all" || f.severity === sevFilter) &&
+        (!q ||
+          f.title.toLowerCase().includes(q) ||
+          f.file.toLowerCase().includes(q) ||
+          (f.provider ?? "").toLowerCase().includes(q)),
+    );
+  }, [report, sevFilter, reportQuery]);
+
+  const severities = useMemo(
+    () =>
+      [...new Set((report?.findings ?? []).map((f) => f.severity))].sort(),
+    [report],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -72,6 +88,7 @@ export default function VibeReportPage({
     try {
       await navigator.clipboard.writeText(url);
       setCopied(true);
+      pushToast("Report link copied to clipboard.");
     } catch {
       setCopied(false);
       window.prompt("Copy this report link:", url);
@@ -80,22 +97,27 @@ export default function VibeReportPage({
 
   if (error) {
     return (
+      <AppShell>
       <main style={{ maxWidth: 720, margin: "0 auto", padding: "2rem 1rem" }}>
         <h1>Report not found</h1>
         <p role="alert">{error}</p>
         <a href="/vibe">Run a new scan →</a>
       </main>
+      </AppShell>
     );
   }
   if (!report) {
     return (
+      <AppShell>
       <main style={{ maxWidth: 720, margin: "0 auto", padding: "2rem 1rem" }}>
         <p>Loading report…</p>
       </main>
+      </AppShell>
     );
   }
 
   return (
+    <AppShell>
     <main style={{ maxWidth: 860, margin: "0 auto", padding: "2rem 1rem" }}>
       <h1>Vibe-code security report</h1>
       <p>
@@ -123,10 +145,44 @@ export default function VibeReportPage({
       >
         {copied ? "Link copied ✓" : "Share this report"}
       </button>
+      <div className="table-toolbar" aria-label="Filter report findings">
+        <label className="mask-toggle">
+          Severity:
+          <select
+            value={sevFilter}
+            onChange={(e) => setSevFilter(e.target.value)}
+            aria-label="Report severity filter"
+          >
+            <option value="all">All</option>
+            {severities.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        </label>
+        <input
+          type="text"
+          value={reportQuery}
+          onChange={(e) => setReportQuery(e.target.value)}
+          placeholder="Search issue, file, or provider…"
+          aria-label="Search report findings"
+          spellCheck={false}
+          autoComplete="off"
+        />
+        <span className="char-count">
+          {visibleFindings.length} of {report.findings.length} shown
+        </span>
+      </div>
       {report.findings.length === 0 ? (
         <p>No issues found in the scanned files.</p>
+      ) : visibleFindings.length === 0 ? (
+        <p className="muted">
+          No findings match these filters.
+        </p>
       ) : (
         <table
+          className="data-table"
           style={{
             width: "100%",
             borderCollapse: "collapse",
@@ -142,17 +198,16 @@ export default function VibeReportPage({
             </tr>
           </thead>
           <tbody>
-            {report.findings.map((f, i) => (
+            {visibleFindings.map((f, i) => (
               <tr key={`${f.id}-${f.file}-${f.line}-${i}`}>
-                <td
-                  style={{
-                    padding: "0.5rem",
-                    verticalAlign: "top",
-                    color: SEVERITY_COLORS[f.severity] ?? "var(--text)",
-                    fontWeight: 600,
-                  }}
-                >
-                  {f.severity}
+                <td style={{ padding: "0.5rem", verticalAlign: "top" }}>
+                  <span
+                    className={`severity-badge ${
+                      f.severity === "critical" ? "high" : f.severity
+                    }`}
+                  >
+                    {f.severity}
+                  </span>
                 </td>
                 <td style={{ padding: "0.5rem", verticalAlign: "top" }}>
                   {f.title}
@@ -195,5 +250,6 @@ export default function VibeReportPage({
         <a href="/vibe">Scan another repo →</a>
       </p>
     </main>
+    </AppShell>
   );
 }

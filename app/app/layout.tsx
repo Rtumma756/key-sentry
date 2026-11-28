@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import AppShell from "../components/AppShell";
 
 export const metadata: Metadata = {
   title: "KeySentry — AI API Leaked-Key Scanner",
@@ -11,5 +12,5 @@ export default function AppLayout({
 }: {
   children: React.ReactNode;
 }) {
-  return <>{children}</>;
+  return <AppShell>{children}</AppShell>;
 }

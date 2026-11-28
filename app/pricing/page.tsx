@@ -15,6 +15,8 @@
 
 import { useEffect, useState } from "react";
 import { friendlyCheckoutError } from "@/lib/billing";
+import ThemeToggle from "../components/ThemeToggle";
+import { useToast } from "../components/Toast";
 import {
   featureLabel,
   getAllPlans,
@@ -212,6 +214,7 @@ export default function PricingPage() {
   const [currentPlan, setCurrentPlan] = useState<string>("free");
   const [busyTier, setBusyTier] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const { pushToast } = useToast();
 
   // The current workspace plan (Free when unknown) highlights the
   // matching card. Failure to load it leaves the Free default.
@@ -247,6 +250,7 @@ export default function PricingPage() {
       const url = (data as { session?: { url?: unknown } } | null)?.session
         ?.url;
       if (res.ok && typeof url === "string" && url.startsWith("https://")) {
+        pushToast("Redirecting to secure checkout…", "info");
         window.location.href = url;
         return;
       }
@@ -275,8 +279,9 @@ export default function PricingPage() {
 
   return (
     <div className="app">
-      <p style={{ margin: "0 0 1rem 0" }}>
+      <p style={{ margin: "0 0 1rem 0", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <a href="/app">← Back to scanner</a>
+        <ThemeToggle />
       </p>
       <h1 style={{ margin: "0 0 0.5rem 0" }}>Plans &amp; pricing</h1>
       <p style={{ margin: "0 0 0.5rem 0", color: "var(--muted)" }}>
