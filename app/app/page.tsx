@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import UpgradeBanner from "../components/UpgradeBanner";
 import Carousel from "../components/Carousel";
 import CounterBadge from "../components/CounterBadge";
+import Genie from "../components/Genie";
 import Modal from "../components/Modal";
 import SortableTh, { type SortDir } from "../components/SortableTh";
 import { useToast } from "../components/Toast";
@@ -11,6 +12,8 @@ import { DEMO_CODE, DEMO_EXPECTED_FINDINGS } from "@/lib/demo";
 import { fetchRepoFiles, parseRepoUrl } from "@/lib/github";
 import { buildMarkdownReport, remediationSteps } from "@/lib/remediation";
 import { scanSources, type Finding, type ScanResult } from "@/lib/scan";
+import { getPlan } from "@/lib/plans";
+import type { GenieContext } from "@/lib/genie";
 import type { MaskMode } from "@/lib/detectors";
 import {
   estimateSavings,
@@ -1788,6 +1791,49 @@ export default function Home() {
     return { high, medium };
   }, [findings]);
 
+  // Genie context: the helper's only source of numbers. Findings are
+  // mapped to a masked-only shape — the full credential value never
+  // leaves this page, so Genie can never show, speak, or store it.
+  const genieCtx: GenieContext = useMemo(() => {
+    const plan = getPlan(workspacePlan);
+    return {
+      hasScan: result !== null,
+      sourceLabel,
+      findings: findings.map((f) => ({
+        provider: f.provider,
+        credType: f.credType,
+        severity: f.severity,
+        maskedKey: f.maskedKey,
+        source: f.source,
+        lineNumber: f.lineNumber,
+      })),
+      metrics: result
+        ? {
+            sourcesScanned: result.metrics.sourcesScanned,
+            linesScanned: result.metrics.linesScanned,
+            candidatesFound: result.metrics.candidatesFound,
+            duplicatesRemoved: result.metrics.duplicatesRemoved,
+            scanTimeMs: result.metrics.scanTimeMs,
+          }
+        : null,
+      planId: plan.id,
+      planName: plan.name,
+      planLimits: {
+        scansPerDay: plan.limits.scans_per_day,
+        auditsPerDay: plan.limits.audits_per_day,
+        fingerprints: plan.limits.fingerprints,
+        historyDays: plan.limits.audit_timeline_days,
+      },
+      scansUsedToday: dayCounters ? dayCounters.vibe_scans.used : null,
+      scansLimitToday: dayCounters ? dayCounters.vibe_scans.limit : null,
+      auditsUsedToday: dayCounters ? dayCounters.audits.used : null,
+      auditsLimitToday: dayCounters ? dayCounters.audits.limit : null,
+      candidateSavingsUsd: result
+        ? estimateSavings(findings).headlineRangeUsd
+        : null,
+    };
+  }, [result, findings, sourceLabel, workspacePlan, dayCounters]);
+
   // The daily scan cap is shared by repo, pasted-code and vibe scans
   // (one counter, 2/day on Free). The badge state is the client-side
   // view; the server re-checks in /api/usage/record-scan, so a stale
@@ -2566,6 +2612,7 @@ export default function Home() {
         your browser only for the optional public GitHub repo fetch, or a
         finding you explicitly store in the encrypted vault.
       </footer>
+      <Genie ctx={genieCtx} />
     </div>
   );
 }

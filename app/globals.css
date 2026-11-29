@@ -1625,3 +1625,212 @@ textarea {
   }
 }
 
+
+/* ---------------- Genie floating helper ---------------- */
+/* Self-contained: no Bootstrap, theme-aware via --bg/--surface/--text/
+   --muted/--border/--accent. The panel is fixed, so it never disturbs
+   the app layout; it prints nothing. */
+
+@keyframes genie-breathe {
+  0%, 100% { box-shadow: 0 4px 14px rgba(23, 92, 211, 0.45), 0 0 0 0 rgba(23, 92, 211, 0.35); }
+  50% { box-shadow: 0 4px 14px rgba(23, 92, 211, 0.45), 0 0 0 8px rgba(23, 92, 211, 0); }
+}
+
+.genie-fab {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 1040;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.6rem 0.9rem;
+  border: none;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.9rem;
+  cursor: pointer;
+  animation: genie-breathe 3s ease-in-out infinite;
+}
+
+.genie-fab:hover { background: var(--accent-hover); color: #fff; }
+
+.genie-panel {
+  position: fixed;
+  right: 16px;
+  bottom: 76px;
+  z-index: 1040;
+  width: min(400px, calc(100vw - 32px));
+  max-height: min(72vh, 640px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 0.9rem;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+  overflow: hidden;
+}
+
+.genie-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--accent-bg);
+}
+
+.genie-header-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.genie-talk-badge {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--danger-text);
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
+  border-radius: 999px;
+  padding: 0.1rem 0.45rem;
+}
+
+.genie-header-actions { display: inline-flex; align-items: center; gap: 0.25rem; }
+
+.genie-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  padding: 0.4rem 0.7rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.genie-btn:disabled { opacity: 0.55; cursor: default; }
+
+.genie-btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.genie-btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+.genie-btn-ghost { background: transparent; }
+
+.genie-talk-status { display: flex; flex-direction: column; align-items: center; gap: 0.4rem; padding: 0.9rem 0.75rem 0.4rem; text-align: center; }
+
+.genie-listen-circle {
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  border: none;
+  background: var(--accent);
+  color: #fff;
+  font-size: 1.9rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.genie-listening-on { animation: genie-pulse 1.6s ease-in-out infinite; }
+.genie-speaking-on { background: #0d6efd; animation: genie-pulse 1.6s ease-in-out infinite; }
+/* Mic denied: muted grey circle — clearly not live, tap to retry. */
+.genie-mic-denied { background: #6c757d; }
+@keyframes genie-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(23, 92, 211, 0.35); }
+  50% { box-shadow: 0 0 0 14px rgba(23, 92, 211, 0); }
+}
+
+.genie-talk-state { font-weight: 700; font-size: 0.95rem; }
+
+.genie-transcript { font-size: 0.9rem; color: var(--muted); min-height: 1.4em; font-style: italic; overflow-wrap: anywhere; }
+
+.genie-talk-note { font-size: 0.85rem; color: var(--danger-text); }
+
+/* Voice path indicator (Talk): plain words, always visible, so the
+ * user knows what he is talking to — "Live voice (Gemini)" vs
+ * "Browser voice" vs "Starting voice…" (no path started yet). */
+.genie-voice-path { font-size: 0.78rem; font-weight: 700; letter-spacing: 0.02em; color: var(--muted); text-transform: uppercase; }
+
+/* Free-tier note (Live Talk only): one short line + a details toggle —
+ * not a wall of text, not hidden in settings. */
+.genie-live-note { font-size: 0.8rem; color: var(--muted); max-width: 320px; }
+.genie-live-more { background: none; border: none; color: var(--accent); font-size: 0.8rem; padding: 0; cursor: pointer; text-decoration: underline; }
+.genie-live-details { margin-top: 0.35rem; font-size: 0.8rem; color: var(--muted); text-align: left; }
+
+/* End button: full-width danger strip at the panel foot. */
+.genie-end { border-radius: 0; font-weight: 700; padding: 0.7rem; font-size: 1rem; background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger-text); width: 100%; }
+
+.genie-hint {
+  font-size: 0.9rem;
+  color: var(--muted);
+  line-height: 1.45;
+  padding: 0.55rem 0.7rem;
+}
+
+.genie-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-height: 140px;
+}
+
+.genie-msg { max-width: 92%; display: flex; flex-direction: column; }
+.genie-msg-user { align-self: flex-end; align-items: flex-end; }
+.genie-msg-genie { align-self: flex-start; align-items: flex-start; }
+
+.genie-msg-text {
+  padding: 0.55rem 0.7rem;
+  border-radius: 0.75rem;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.genie-msg-user .genie-msg-text {
+  background: var(--accent);
+  color: #fff;
+  border-bottom-right-radius: 0.2rem;
+}
+
+.genie-msg-genie .genie-msg-text {
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-bottom-left-radius: 0.2rem;
+}
+
+.genie-dots span { animation: genie-blink 1.2s infinite; }
+.genie-dots span:nth-child(2) { animation-delay: 0.2s; }
+.genie-dots span:nth-child(3) { animation-delay: 0.4s; }
+@keyframes genie-blink { 0%, 100% { opacity: 0.2; } 50% { opacity: 1; } }
+
+@media (max-width: 767px) {
+  .genie-panel {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    width: auto;
+    max-height: 78vh;
+  }
+  .genie-fab { bottom: 12px; right: 12px; }
+}
+
+@media print {
+  .genie-fab, .genie-panel { display: none !important; }
+}
