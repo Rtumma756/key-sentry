@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import UpgradeBanner from "../components/UpgradeBanner";
 import CounterBadge from "../components/CounterBadge";
 import Modal from "../components/Modal";
@@ -210,6 +210,25 @@ interface VaultAuditEntry {
   actor: string;
   detail: string;
   createdAt: string;
+  prevHash: string;
+  eventHash: string;
+}
+
+/** Format a vault audit timestamp as "Nov 19, 2026, 3:42 PM". The
+ * stored value is a Postgres TIMESTAMPTZ rendered as a Date string,
+ * which slice-based formatting mangled (missing minutes); parsing it
+ * as a Date and formatting properly fixes that. Falls back to the raw
+ * string when it does not parse. */
+function formatAuditTime(value: string): string {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return value;
+  return d.toLocaleString("en-CA", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }
 
 interface VaultSetup {
@@ -609,16 +628,26 @@ function VaultSection({
               <ol>
                 {audit.map((a) => (
                   <li key={a.id}>
-                    {a.createdAt.slice(0, 19).replace("T", " ")} —{" "}
+                    {formatAuditTime(a.createdAt)} —{" "}
                     <strong>{a.action}</strong> · {a.entryId ?? "—"} ·{" "}
                     {a.actor} · {a.detail}
+                    {a.eventHash ? (
+                      <>
+                        {" "}·{" "}
+                        <code title={`hash ${a.eventHash} (prev ${a.prevHash})`}>
+                          #{a.eventHash.slice(0, 12)}
+                        </code>
+                      </>
+                    ) : null}
                   </li>
                 ))}
               </ol>
             )}
             <p className="muted">
               The audit log records who did what and when. Full keys are
-              never written to it.
+              never written to it. Entries are hash-chained — each
+              entry&apos;s hash covers the previous one, so a tampered log
+              no longer verifies.
             </p>
           </details>
         </>
@@ -1644,6 +1673,9 @@ export default function Home() {
   const [repoUrl, setRepoUrl] = useState("");
   const [repoBusy, setRepoBusy] = useState(false);
   const [repoError, setRepoError] = useState<string | null>(null);
+  // Refusal message when the shared daily scan cap is hit (repo, paste
+  // and vibe scans all draw from the same 2/day Free limit).
+  const [scanCapNote, setScanCapNote] = useState<string | null>(null);
   const [repoProgress, setRepoProgress] = useState<{
     stage: string;
     fetched: number;
@@ -1680,6 +1712,26 @@ export default function Home() {
     dashboard_saves: { used: number; limit: number | null };
   } | null>(null);
 
+  // Refresh today's free-tier daily counters from the server.
+  const refreshCounters = useCallback(async () => {
+    try {
+      const res = await fetch("/api/usage/counters");
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.counters) {
+        setDayCounters({
+          planName:
+            typeof data.planName === "string" ? data.planName : "Free",
+          vibe_scans: data.counters.vibe_scans,
+          audits: data.counters.audits,
+          dashboard_saves: data.counters.dashboard_saves,
+        });
+      }
+    } catch {
+      // Counters unavailable: badges stay as they are, never an error.
+    }
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -1693,27 +1745,12 @@ export default function Home() {
       } catch {
         // Billing unconfigured or unreachable: no banner, no error.
       }
-      try {
-        const res = await fetch("/api/usage/counters");
-        if (!res.ok) return;
-        const data = await res.json();
-        if (!cancelled && data.counters) {
-          setDayCounters({
-            planName:
-              typeof data.planName === "string" ? data.planName : "Free",
-            vibe_scans: data.counters.vibe_scans,
-            audits: data.counters.audits,
-            dashboard_saves: data.counters.dashboard_saves,
-          });
-        }
-      } catch {
-        // Counters unavailable: no badges, no error.
-      }
+      if (!cancelled) await refreshCounters();
     })();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [refreshCounters]);
 
   const findings = result?.findings ?? [];
 
@@ -1746,8 +1783,54 @@ export default function Home() {
     return { high, medium };
   }, [findings]);
 
-  function runScan(text: string, label: string) {
+  // The daily scan cap is shared by repo, pasted-code and vibe scans
+  // (one counter, 2/day on Free). The badge state is the client-side
+  // view; the server re-checks in /api/usage/record-scan, so a stale
+  // badge cannot bypass the limit.
+  function scanCapReached(): boolean {
+    return (
+      dayCounters !== null &&
+      dayCounters.vibe_scans.limit !== null &&
+      dayCounters.vibe_scans.used >= dayCounters.vibe_scans.limit
+    );
+  }
+
+  function capRefusalMessage(): string {
+    const used = dayCounters?.vibe_scans.used ?? 2;
+    const limit = dayCounters?.vibe_scans.limit ?? 2;
+    return (
+      `Daily free scan limit reached — you have used ${used} of ${limit} scans today. ` +
+      `Repo, pasted-code and vibe scans share the same limit. Come back tomorrow (it resets at midnight UTC), ` +
+      `or upgrade to Maker for unlimited scans.`
+    );
+  }
+
+  /** Record one completed client-side scan against the shared daily
+   * cap. Best-effort: a counter failure never hides a scan result. */
+  async function recordScanUse(): Promise<void> {
+    try {
+      const res = await fetch("/api/usage/record-scan", { method: "POST" });
+      if (res.status === 429) {
+        const data = await res.json().catch(() => null);
+        setScanCapNote(
+          (data?.error as string | undefined) ?? capRefusalMessage(),
+        );
+      } else if (res.ok) {
+        await refreshCounters();
+      }
+    } catch {
+      // Counters unavailable — the scan result stands.
+    }
+  }
+
+  async function runScan(text: string, label: string) {
     if (!text.trim()) return;
+    if (scanCapReached()) {
+      setScanCapNote(capRefusalMessage());
+      pushToast("Daily free scan limit reached.", "error");
+      return;
+    }
+    setScanCapNote(null);
     const r = scanSources([{ name: label, text }], maskMode);
     setResult(r);
     setSourceLabel(label);
@@ -1758,6 +1841,7 @@ export default function Home() {
         : `Scan complete — ${r.findings.length} finding${r.findings.length === 1 ? "" : "s"} found.`,
       r.findings.length === 0 ? "success" : "error",
     );
+    await recordScanUse();
   }
 
   function handleScan() {
@@ -1840,7 +1924,14 @@ export default function Home() {
       );
       return;
     }
+    if (scanCapReached()) {
+      setScanCapNote(capRefusalMessage());
+      setRepoError(capRefusalMessage());
+      pushToast("Daily free scan limit reached.", "error");
+      return;
+    }
     setRepoError(null);
+    setScanCapNote(null);
     setRepoBusy(true);
     const controller = new AbortController();
     repoAbortRef.current = controller;
@@ -1880,6 +1971,7 @@ export default function Home() {
           : `Repo scan complete — ${r.findings.length} finding${r.findings.length === 1 ? "" : "s"} in ${parsed.owner}/${parsed.repo}.`,
         r.findings.length === 0 ? "success" : "error",
       );
+      await recordScanUse();
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
         setRepoError("Scan stopped — partial results were discarded.");
@@ -2007,6 +2099,12 @@ export default function Home() {
             {input.length.toLocaleString()} characters
           </span>
         </div>
+        {scanCapNote ? (
+          <p className="error-banner" role="alert">
+            {scanCapNote}{" "}
+            <a href="/pricing">See plans →</a>
+          </p>
+        ) : null}
       </section>
 
       {result && (

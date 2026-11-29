@@ -11,6 +11,7 @@ const NAV = [
   { href: "/app", label: "Scanner" },
   { href: "/vibe", label: "Vibe scan" },
   { href: "/agents", label: "Agent identity" },
+  { href: "/mcp", label: "MCP server" },
   { href: "/audit", label: "Audit trail" },
   { href: "/pricing", label: "Pricing" },
   { href: "/", label: "Home" },

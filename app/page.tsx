@@ -185,6 +185,49 @@ const client = new OpenAI({
         </div>
       </div>
 
+      {/* What the sweep found — headline figures, with their basis. */}
+      <Section id="findings" title="What the sweep found">
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+            gap: "12px",
+          }}
+        >
+          <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "var(--radius)", padding: "14px 16px" }}>
+            <div style={{ fontSize: "1.6rem", fontWeight: 700 }}>604</div>
+            <p style={{ margin: "4px 0 0 0", fontSize: "0.9rem", color: "var(--muted)" }}>
+              distinct real-looking keys found in public code
+            </p>
+          </div>
+          <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "var(--radius)", padding: "14px 16px" }}>
+            <div style={{ fontSize: "1.6rem", fontWeight: 700 }}>467</div>
+            <p style={{ margin: "4px 0 0 0", fontSize: "0.9rem", color: "var(--muted)" }}>
+              high-confidence leaks — score 80 or higher
+            </p>
+          </div>
+          <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "var(--radius)", padding: "14px 16px" }}>
+            <div style={{ fontSize: "1.6rem", fontWeight: 700 }}>$371,799.20</div>
+            <p style={{ margin: "4px 0 0 0", fontSize: "0.9rem", color: "var(--muted)" }}>
+              expected exposure if those keys were used
+            </p>
+          </div>
+          <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "var(--radius)", padding: "14px 16px" }}>
+            <div style={{ fontSize: "1.6rem", fontWeight: 700 }}>$7,006.83 – $2,968,998.90</div>
+            <p style={{ margin: "4px 0 0 0", fontSize: "0.9rem", color: "var(--muted)" }}>
+              conservative to worst-case modelled exposure
+            </p>
+          </div>
+        </div>
+        <p style={{ margin: "0.75rem 0 0 0", fontSize: "0.9rem", color: "var(--muted)" }}>
+          From the Nov 21, 2026 sweep of public code. Candidate savings —
+          modelled exposure if a stolen key were used, not money recovered;
+          owner-verified savings so far: $0. Scores: 80 and up is a
+          confirmed leak, 50–79 needs review, under 50 is excluded from the
+          count.
+        </p>
+      </Section>
+
       {/* The flow: leak → found → alerted → no more worry. */}
       <Section id="how-it-works" title="From leak to fixed — then no more worry">
         <ol style={{ margin: 0, paddingLeft: "1.25rem" }}>
@@ -320,7 +363,8 @@ const client = new OpenAI({
         </p>
         <h3 style={{ margin: "0 0 0.25rem 0" }}>Is the free tier really free?</h3>
         <p style={{ margin: 0 }}>
-          Yes. No account, no card. Free covers 2 repo scans and 2 identity
+          Yes. No account, no card. Free covers 2 scans a day — repo,
+          pasted code, or vibe, all sharing the same limit — 2 identity
           audits a day, 5 fingerprints, and 7 days of audit history.
         </p>
       </Section>
@@ -364,6 +408,7 @@ const client = new OpenAI({
       >
         <a href="/app">Open the scanner</a>
         <a href="/pricing">Plans &amp; pricing</a>
+        <a href="/mcp">MCP server</a>
         <a href={CLI_URL} target="_blank" rel="noreferrer">
           CLI on GitHub
         </a>

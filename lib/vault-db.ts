@@ -10,6 +10,11 @@
 
 import { sql } from "@vercel/postgres";
 import { VaultNotConfigured } from "./vault-crypto";
+import {
+  computeEventHash,
+  GENESIS_PREV_HASH,
+  type AuditEvent,
+} from "./audit-redact";
 
 export interface VaultEntryRow {
   id: string;
@@ -32,6 +37,9 @@ export interface VaultAuditRow {
   actor: string;
   detail: string;
   createdAt: string;
+  /** Hash-chain values ("" for rows written before chaining). */
+  prevHash: string;
+  eventHash: string;
 }
 
 export function isDbConfigured(): boolean {
@@ -74,6 +82,15 @@ export async function ensureVaultTables(): Promise<void> {
       detail TEXT NOT NULL DEFAULT '',
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     )`;
+  // Hash chain for the vault audit log (same scheme as the agent audit
+  // trail: event_hash = sha256(canonical_json(event) + prev_hash)).
+  // Added after launch, so existing rows chain on first use — see
+  // backfillVaultAuditChain below.
+  await sql`
+    ALTER TABLE vault_audit ADD COLUMN IF NOT EXISTS prev_hash TEXT NOT NULL DEFAULT ''`;
+  await sql`
+    ALTER TABLE vault_audit ADD COLUMN IF NOT EXISTS event_hash TEXT NOT NULL DEFAULT ''`;
+  await backfillVaultAuditChain();
   // One entry per distinct key (dedup by fingerprint, like the CLI).
   await sql`
     CREATE UNIQUE INDEX IF NOT EXISTS vault_entries_fingerprint_idx
@@ -179,15 +196,66 @@ export async function insertAudit(
   detail: string,
 ): Promise<void> {
   await ensureVaultTables();
+  // Chain this entry onto the previous one. The hash covers the
+  // entry's own fields plus prev_hash — the same scheme as the agent
+  // audit trail (lib/audit-redact.ts). created_at is DB-generated so
+  // it is not part of the hashed event.
+  const { rows: lastRows } = await sql`
+    SELECT event_hash FROM vault_audit ORDER BY id DESC LIMIT 1`;
+  const prevHash =
+    lastRows.length > 0 && lastRows[0].event_hash
+      ? String(lastRows[0].event_hash)
+      : GENESIS_PREV_HASH;
+  const event = {
+    entry_id: entryId,
+    action,
+    actor,
+    detail,
+    prev_hash: prevHash,
+  } as AuditEvent;
+  const eventHash = computeEventHash(event, prevHash);
   await sql`
-    INSERT INTO vault_audit (entry_id, action, actor, detail)
-    VALUES (${entryId}, ${action}, ${actor}, ${detail})`;
+    INSERT INTO vault_audit (entry_id, action, actor, detail, prev_hash, event_hash)
+    VALUES (${entryId}, ${action}, ${actor}, ${detail}, ${prevHash}, ${eventHash})`;
+}
+
+/**
+ * Chain rows written before hash-chaining existed (their event_hash
+ * is ""). Walks the whole log in id order from the genesis hash and
+ * updates only rows whose stored hashes differ from the recomputed
+ * ones, so the pass is idempotent and never rewrites a correct row.
+ * Runs inside ensureVaultTables, i.e. on first vault use after deploy.
+ */
+async function backfillVaultAuditChain(): Promise<void> {
+  const { rows } = await sql`
+    SELECT id, entry_id, action, actor, detail, prev_hash, event_hash
+    FROM vault_audit ORDER BY id ASC`;
+  let prevHash = GENESIS_PREV_HASH;
+  for (const r of rows) {
+    const event = {
+      entry_id: r.entry_id ? String(r.entry_id) : null,
+      action: String(r.action),
+      actor: String(r.actor),
+      detail: String(r.detail ?? ""),
+      prev_hash: prevHash,
+    } as AuditEvent;
+    const eventHash = computeEventHash(event, prevHash);
+    if (
+      String(r.prev_hash ?? "") !== prevHash ||
+      String(r.event_hash ?? "") !== eventHash
+    ) {
+      await sql`
+        UPDATE vault_audit SET prev_hash = ${prevHash}, event_hash = ${eventHash}
+        WHERE id = ${Number(r.id)}`;
+    }
+    prevHash = eventHash;
+  }
 }
 
 export async function listAudit(limit = 100): Promise<VaultAuditRow[]> {
   await ensureVaultTables();
   const { rows } = await sql`
-    SELECT id, entry_id, action, actor, detail, created_at
+    SELECT id, entry_id, action, actor, detail, created_at, prev_hash, event_hash
     FROM vault_audit ORDER BY created_at DESC, id DESC LIMIT ${limit}`;
   return rows.map((r) => ({
     id: Number(r.id),
@@ -196,5 +264,7 @@ export async function listAudit(limit = 100): Promise<VaultAuditRow[]> {
     actor: String(r.actor),
     detail: String(r.detail ?? ""),
     createdAt: String(r.created_at),
+    prevHash: String(r.prev_hash ?? ""),
+    eventHash: String(r.event_hash ?? ""),
   }));
 }
