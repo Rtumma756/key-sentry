@@ -299,6 +299,13 @@ const client = new OpenAI({
         </div>
       </header>
 
+      {/* Mobile-only photo band: the page background photo is
+          effectively invisible on phones (solid panels cover the
+          viewport; iOS Safari renders page backgrounds differently),
+          so the first screen gets a real photo element instead.
+          Same existing image, no text, no scrim. Desktop: hidden. */}
+      <div className="photo-band" aria-hidden="true" />
+
       {/* Hero — above the fold: one what-it-does line, one how-to
           line, one prominent Get started button. Nothing else. */}
       <section className="landing-hero" style={{ margin: "1.5rem 0 0 0" }}>

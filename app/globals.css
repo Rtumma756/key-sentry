@@ -1572,10 +1572,29 @@ textarea {
   margin: 0.5rem 0 0 0;
 }
 
+/* ---------------- Mobile photo band ---------------- */
+/* Hidden on desktop. On phones the page background photo is
+   effectively invisible (solid panels cover the viewport; iOS
+   Safari renders page backgrounds differently), so the landing's
+   first screen gets a real photo element: the same existing
+   image, no text on it, no scrim. */
+.photo-band {
+  display: none;
+}
+
 /* ---------------- Mobile: short screens, no overflow ---------------- */
 @media (max-width: 480px) {
   .app {
     padding: 16px;
+  }
+  .photo-band {
+    display: block;
+    height: 200px;
+    margin: 0 -16px;
+    background-image: url("/keysentry-bg.jpg");
+    background-size: cover;
+    background-position: center top;
+    background-repeat: no-repeat;
   }
   .landing .landing-hero {
     padding: 20px 4px;
