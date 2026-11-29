@@ -2,6 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import UpgradeBanner from "../components/UpgradeBanner";
+import Carousel from "../components/Carousel";
 import CounterBadge from "../components/CounterBadge";
 import Modal from "../components/Modal";
 import SortableTh, { type SortDir } from "../components/SortableTh";
@@ -179,12 +180,16 @@ function SavingsPanel({
         </p>
       )}
       <p className="muted">{SAVINGS_METHODOLOGY_NOTE}</p>
-      <p className="muted">
-        Assumes paid billing on the keys; free-tier keys would cost far less.
-        Blended rates from public list prices (Nov 2026); providers without
-        a researched price use a generic rate. Full model and sources: the
-        CLI scanner&apos;s results/DISCOVERY_INTELLIGENCE.md.
-      </p>
+      <details className="ks-learn-more">
+        <summary>Learn more</summary>
+        <p className="muted">
+          Assumes paid billing on the keys; free-tier keys would cost far
+          less. Blended rates from public list prices (Nov 2026); providers
+          without a researched price use a generic rate. Full model and
+          sources: the CLI scanner&apos;s
+          results/DISCOVERY_INTELLIGENCE.md.
+        </p>
+      </details>
     </section>
   );
 }
@@ -2003,12 +2008,18 @@ export default function Home() {
         </p>
         <p className="privacy-note">
           <strong>Privacy:</strong> scanning runs entirely in your browser.
-          Pasted code and scanned files never leave your machine — the only
-          network calls this app makes are the optional public GitHub repo
-          scan below, a finding you explicitly choose to store in the
-          encrypted vault (see below), and the fingerprint watch list /
-          matches panels, which send only one-way hashes, never keys.
+          Pasted code never leaves your machine.
         </p>
+        <details className="ks-learn-more">
+          <summary>Learn more</summary>
+          <p>
+            The only network calls this app makes are the optional public
+            GitHub repo scan below, a finding you explicitly choose to store
+            in the encrypted vault (see below), and the fingerprint watch
+            list / matches panels, which send only one-way hashes, never
+            keys.
+          </p>
+        </details>
       </header>
 
       {workspacePlan === "free" && (
@@ -2470,18 +2481,51 @@ export default function Home() {
         {repoError && <p className="error-banner">{repoError}</p>}
       </section>
 
-      <VaultSection
-        refreshSignal={vaultSignal}
-        onVaultChange={() => setVaultSignal((n) => n + 1)}
+      {/* Pillars — one panel at a time: vault, fingerprint watch, matches.
+          All three stay mounted (carousel hides, never unmounts) so an
+          unlocked vault or a half-filled form survives swiping away. */}
+      <Carousel
+        label="Your pillars"
+        items={[
+          {
+            title: "Encrypted vault",
+            body: (
+              <VaultSection
+                refreshSignal={vaultSignal}
+                onVaultChange={() => setVaultSignal((n) => n + 1)}
+              />
+            ),
+          },
+          { title: "Fingerprint monitoring", body: <FingerprintSection /> },
+          { title: "Watched keys", body: <FindingsSection /> },
+        ]}
       />
 
-      <FingerprintSection />
-      <FindingsSection />
-
-      <div className="info-grid">
-        <section aria-label="How it works">
-          <h2>How it works</h2>
-          <ol>
+      <section aria-label="How it works" style={{ marginTop: "1.5rem" }}>
+        <h2>How it works</h2>
+        <div className="ks-flow" role="img" aria-label="How it works: regex patterns, entropy check, classification and dedup, remediation">
+          <span className="ks-flow-step">
+            <span className="ks-flow-box">Regex patterns</span>
+          </span>
+          <span className="ks-flow-step">
+            <span className="ks-flow-arrow" aria-hidden="true">→</span>
+            <span className="ks-flow-box">Entropy check</span>
+          </span>
+          <span className="ks-flow-step">
+            <span className="ks-flow-arrow" aria-hidden="true">→</span>
+            <span className="ks-flow-box">Classify + dedup</span>
+          </span>
+          <span className="ks-flow-step">
+            <span className="ks-flow-arrow" aria-hidden="true">→</span>
+            <span className="ks-flow-box">Remediation</span>
+          </span>
+        </div>
+        <p className="muted" style={{ margin: "0.5rem 0 0 0" }}>
+          Detectors cover {DETECTOR_SUMMARY.length} AI providers.
+        </p>
+        <details className="ks-learn-more">
+          <summary>Learn more</summary>
+          <ol style={{ margin: "0.5rem 0 0 0", paddingLeft: "1.25rem" }}>
             <li>
               <strong>Regex patterns</strong> match known key formats — every
               provider gives its keys a fixed shape, like{" "}
@@ -2506,35 +2550,15 @@ export default function Home() {
           <p className="muted">
             Detectors cover: {DETECTOR_SUMMARY.join(", ")}.
           </p>
-        </section>
-
-        <section aria-label="Give feedback">
-          <h2>Give feedback</h2>
-          <p className="section-sub">
-            This is an early prototype — your feedback shapes what gets built
-            next.
-          </p>
-          <ul>
-            <li>
-              <strong>Missed a key?</strong> Tell us the provider and the key
-              format (mask the middle — never paste a real key).
-            </li>
-            <li>
-              <strong>False positive?</strong> Share the file type and the
-              surrounding line, with the value redacted.
-            </li>
-            <li>
-              <strong>Providers to add?</strong> Which AI service&apos;s keys
-              should be detected next?
-            </li>
-          </ul>
-          <p>
-            <a href={FEEDBACK_URL} target="_blank" rel="noreferrer">
-              Open an issue on GitHub
-            </a>
-          </p>
-        </section>
-      </div>
+        </details>
+        <p style={{ margin: "0.75rem 0 0 0" }}>
+          Missed a key, or saw a false positive?{" "}
+          <a href={FEEDBACK_URL} target="_blank" rel="noreferrer">
+            Open an issue on GitHub
+          </a>{" "}
+          — mask the middle of any key, never paste a real one.
+        </p>
+      </section>
 
       <footer className="app-footer">
         KeySentry prototype — detectors ported from the CLI scanner
