@@ -75,6 +75,15 @@
       linear-gradient(rgba(15, 18, 22, 0.84), rgba(15, 18, 22, 0.88)),
       url("/keysentry-bg.jpg");
   }
+
+  /* Dark mode keeps the old behaviour: no local panels — the dark
+     scrim alone keeps text readable and the photo visible. */
+  .app-header,
+  .landing .landing-hero,
+  .app-footer,
+  .landing > footer {
+    background: transparent;
+  }
 }
 
 * {
@@ -85,12 +94,17 @@ body {
   margin: 0;
   background-color: var(--bg);
   /* Fixed photographic background: a developer reviewing code for
-     leaked secrets. A light scrim keeps it subtle — all text sits on
-     solid surface cards, and the photo shows through in the gutters. */
+     leaked secrets. The light scrim is light on purpose (0.42–0.52):
+     the photo is a dark, muted shot, so a heavy white wash turned it
+     into a faint watermark — at ~50% the window, desk and person are
+     clearly visible. All text that sits directly on the photo (header,
+     hero, footers) is protected by a solid local panel below instead
+     of washing out the whole photo; everything else sits on solid
+     surface cards. */
   background-image:
     linear-gradient(
-      rgba(246, 247, 249, 0.82),
-      rgba(246, 247, 249, 0.86)
+      rgba(246, 247, 249, 0.42),
+      rgba(246, 247, 249, 0.52)
     ),
     url("/keysentry-bg.jpg");
   background-size: cover;
@@ -110,6 +124,30 @@ body {
   background-image:
     linear-gradient(rgba(15, 18, 22, 0.84), rgba(15, 18, 22, 0.88)),
     url("/keysentry-bg.jpg");
+}
+
+/* Dark mode: no local panels (see the system-dark override above) —
+   the dark scrim alone keeps text readable. */
+:root[data-theme="dark"] .app-header,
+:root[data-theme="dark"] .landing .landing-hero,
+:root[data-theme="dark"] .app-footer,
+:root[data-theme="dark"] .landing > footer {
+  background: transparent;
+}
+
+/* Local text protection (light mode only): the header, hero and
+   footers sit directly on the photo, and the muted grey text on them
+   needs a near-solid backing to hold ≥4.5:1 over the darkest photo
+   regions (monitor/desk). Solid #f6f7f9 — the page background — so the
+   worst case is exactly the site's normal text-on-background contrast.
+   The padding/margins are net layout-neutral (padding added, margins
+   reduced by the same amount); the hero already has its own padding. */
+.app-header,
+.landing .landing-hero,
+.app-footer,
+.landing > footer {
+  background: #f6f7f9;
+  border-radius: 12px;
 }
 
 button {
@@ -133,7 +171,10 @@ a {
 }
 
 .app-header {
-  margin-bottom: 20px;
+  /* Net layout-neutral with the local panel: 12px padding added,
+     margins reduced by the same 12px top / 12px bottom. */
+  margin: -12px -16px 8px;
+  padding: 12px 16px;
 }
 
 .brand-row {
@@ -604,7 +645,10 @@ section .section-sub {
 }
 
 .app-footer {
-  margin-top: 24px;
+  /* Net layout-neutral with the local panel: 12px padding added,
+     top margin reduced by the same 12px. */
+  margin: 12px -16px 0;
+  padding: 12px 16px;
   font-size: 12px;
   color: var(--muted);
   text-align: center;
@@ -1263,6 +1307,14 @@ textarea {
   font-size: 2.1rem;
   line-height: 1.15;
   letter-spacing: -0.02em;
+}
+
+/* Landing footer: horizontal breathing room inside its local panel
+   (its margin/padding-top come from inline styles). */
+.landing > footer {
+  padding-left: 16px;
+  padding-right: 16px;
+  padding-bottom: 12px;
 }
 
 /* ---------------- Print: report view ---------------- */
