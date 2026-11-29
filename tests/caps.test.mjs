@@ -88,7 +88,10 @@ await check("daily cap checks bite at the limit, not before", () => {
   assert.equal(denied.used, 2);
   assert.match(denied.message, /Maker/);
   assert.match(denied.message, /\$19/);
-  assert.match(denied.message, /unlimited vibe-code scans/);
+  // Shared cap wording (see plans.test.mjs): repo + paste + vibe
+  // scans share the 2/day limit, so the unlocks copy is
+  // "unlimited scans", not "unlimited vibe-code scans".
+  assert.match(denied.message, /to unlock unlimited scans\./);
   assert.match(denied.message, /come back tomorrow/i);
   assert.match(denied.message, /midnight UTC/);
   // Unlimited tiers never hit the cap.
@@ -99,10 +102,10 @@ await check("daily cap checks bite at the limit, not before", () => {
 await check("cap-hit response shape: 429 + upgrade prompt + tomorrow", async () => {
   const upgrade = dailyCapUpgrade("free", "scans_per_day");
   assert.deepEqual(upgrade, {
-    message: "Upgrade to Maker ($19/mo) to unlock unlimited vibe-code scans.",
+    message: "Upgrade to Maker ($19/mo) to unlock unlimited scans.",
     tier: "Maker",
     price: "$19/mo",
-    unlocks: "unlimited vibe-code scans",
+    unlocks: "unlimited scans",
   });
   const res = capHitResponse(
     dailyCapMessage("free", "scans_per_day", 2), 2, 2, upgrade, NOW);
@@ -116,12 +119,12 @@ await check("cap-hit response shape: 429 + upgrade prompt + tomorrow", async () 
   assert.equal(body.resetsAt, "2026-11-22T00:00:00.000Z");
   assert.equal(body.upgrade.tier, "Maker");
   assert.equal(body.upgrade.price, "$19/mo");
-  assert.equal(body.upgrade.unlocks, "unlimited vibe-code scans");
+  assert.equal(body.upgrade.unlocks, "unlimited scans");
 });
 
 await check("upgrade copy names the right tier per resource", () => {
   const cases = [
-    ["scans_per_day", 2, "Maker", "unlimited vibe-code scans"],
+    ["scans_per_day", 2, "Maker", "unlimited scans"],
     ["mcp_queries_per_day", 100, "Maker", "unlimited MCP server queries"],
     ["dashboard_saves_per_day", 2, "Maker", "unlimited dashboard saves"],
     ["audits_per_day", 2, "Starter", "unlimited agent identity audits"],

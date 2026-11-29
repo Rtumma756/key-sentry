@@ -274,7 +274,11 @@ check("daily-cap limits per tier", () => {
 
 check("daily-cap next tier per resource (not Starter for everything)", () => {
   const cases = [
-    ["scans_per_day", 2, "Maker", "unlimited vibe-code scans"],
+    // scans_per_day is a SHARED cap (repo + paste-code + vibe scans
+    // all count against the same 2/day Free limit), so the unlocks
+    // copy is "unlimited scans", not "unlimited vibe-code scans"
+    // (canonical plans.json, commit 53a4617 — no limit/price change).
+    ["scans_per_day", 2, "Maker", "unlimited scans"],
     ["mcp_queries_per_day", 100, "Maker", "unlimited MCP server queries"],
     ["dashboard_saves_per_day", 2, "Maker", "unlimited dashboard saves"],
     ["audits_per_day", 2, "Starter", "unlimited agent identity audits"],
