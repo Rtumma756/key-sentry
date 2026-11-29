@@ -13,6 +13,7 @@
 // key in the hero is fake and labelled as such.
 
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import { getAllPlans } from "@/lib/plans";
 import ThemeToggle from "./components/ThemeToggle";
 import Carousel, { type CarouselItem } from "./components/Carousel";
@@ -28,6 +29,32 @@ const FEEDBACK_URL = "https://github.com/Rtumma756/key-sentry/issues";
 
 /** Individual: solo use. Team: shared use. (Same split as /pricing.) */
 const INDIVIDUAL_IDS = ["free", "maker"];
+
+/** One-line disclaimer + collapsed "Learn more" — every landing
+ * slide carries one. Short lines only; the detail stays hidden
+ * until the reader asks for it. */
+function SlideDisclaimer({ line, children }: { line: string; children: ReactNode }) {
+  return (
+    <div>
+      <p className="muted" style={{ margin: "0.75rem 0 0 0", fontSize: "0.9rem" }}>
+        {line}
+      </p>
+      <details className="ks-learn-more" style={{ marginTop: "0.25rem" }}>
+        <summary>Learn more</summary>
+        <p>{children}</p>
+      </details>
+    </div>
+  );
+}
+
+/** First sentence of a tier summary — keeps the pricing slide to one
+ * short line per tier. Also keeps internal notes (e.g. the
+ * billing-stub note on Enterprise) off the public landing; the full
+ * details live on /pricing. Limits and prices are unchanged. */
+function firstSentence(summary: string): string {
+  const i = summary.indexOf(". ");
+  return i === -1 ? summary : summary.slice(0, i + 1);
+}
 
 /** Small card used inside carousel cards — one bold lead, one short line. */
 function MiniCard({ lead, text }: { lead: string; text: string }) {
@@ -92,6 +119,12 @@ const client = new OpenAI({
               <p className="ks-ba-note">You hear it from KeySentry — not from next month&apos;s invoice.</p>
             </div>
           </div>
+          <SlideDisclaimer line="Results are an automated scan — not a guarantee.">
+            A scan result is the detector&apos;s best judgement, scored
+            0–100. It doesn&apos;t prove a key is usable, or that
+            nothing was missed — rotate any key that shows up, and
+            check the score.
+          </SlideDisclaimer>
         </div>
       ),
     },
@@ -105,6 +138,11 @@ const client = new OpenAI({
             <MiniCard lead="It keeps working until you rotate it." text="A leaked key stays usable. Deleting the commit doesn't revoke it." />
             <MiniCard lead="You hear about it last." text="Without monitoring, the first sign of a leak is often the invoice." />
           </div>
+          <SlideDisclaimer line="What a leak costs varies by provider and usage — there is no fixed figure.">
+            The point is who pays: usage on a stolen key is billed to
+            the key&apos;s owner, and a leaked key stays usable until
+            it&apos;s rotated.
+          </SlideDisclaimer>
         </div>
       ),
     },
@@ -132,15 +170,12 @@ const client = new OpenAI({
           <p className="muted" style={{ margin: "0.5rem 0 0 0" }}>
             From the Nov 21, 2026 sweep of public code.
           </p>
-          <details className="ks-learn-more">
-            <summary>Learn more</summary>
-            <p>
-              Candidate savings — modelled exposure if a stolen key were
-              used, not money recovered; owner-verified savings so far: $0.
-              Scores: 80 and up is a confirmed leak, 50–79 needs review,
-              under 50 is excluded from the count.
-            </p>
-          </details>
+          <SlideDisclaimer line="Candidate savings are modelled exposure — not money recovered.">
+            Modelled exposure if a stolen key were used, not money
+            recovered; owner-verified savings so far: $0. Scores: 80
+            and up is a confirmed leak, 50–79 needs review, under 50
+            is excluded from the count.
+          </SlideDisclaimer>
         </div>
       ),
     },
@@ -155,6 +190,11 @@ const client = new OpenAI({
             <MiniCard lead="You're alerted." text="An email alert and a dashboard match, masked to the first 4 characters, with plain steps to rotate the key." />
             <MiniCard lead="You stop worrying." text="Set it up once. Monitoring runs on its own." />
           </div>
+          <SlideDisclaimer line="A detector can miss a leak. Rotate any exposed key right away.">
+            Monitoring catches most leaks, not all of them. Rotation is
+            the fix — KeySentry finds and watches; it can&apos;t
+            un-leak a key.
+          </SlideDisclaimer>
         </div>
       ),
     },
@@ -164,11 +204,16 @@ const client = new OpenAI({
         <div>
           <FlowDiagram steps={["Your key", "One-way hash", "Fingerprint only"]} />
           <div className="ks-mini-grid">
-            <MiniCard lead="Hashes only." text="You register a one-way hash of your key. The key itself never leaves your machine." />
-            <MiniCard lead="Masked reports." text="A found key is shown by its first 4 characters only — never the full key." />
-            <MiniCard lead="Never tested." text="KeySentry never calls a found key to see if it works, never unmasks it, never stores it." />
-            <MiniCard lead="Scored, not guessed." text="Every finding carries a 0–100 score: 80+ is a confirmed leak, 50–79 needs review, under 50 is excluded." />
+            <MiniCard lead="Hashes only." text="Your key never leaves your machine — only its one-way hash." />
+            <MiniCard lead="Masked reports." text="Found keys show as the first 4 characters only." />
+            <MiniCard lead="Never tested." text="We never call a found key, unmask it, or store it." />
+            <MiniCard lead="Scored, not guessed." text="0–100 score: 80+ confirmed leak, 50–79 review, under 50 excluded." />
           </div>
+          <SlideDisclaimer line="Protection limits the damage — it doesn't make a leak impossible.">
+            Your keys stay hashed and masked, and KeySentry never
+            tests, unmasks, or stores a found key. But a detector can
+            miss a leak, so rotate anything exposed.
+          </SlideDisclaimer>
         </div>
       ),
     },
@@ -177,27 +222,32 @@ const client = new OpenAI({
       body: (
         <div>
           <p style={{ margin: "0 0 1rem 0" }}>
-            Start free. Pay when you need monitoring, more repos, or team seats. Prices in Canadian dollars.
+            Start free. Pay when you need monitoring, more repos, or team seats.
           </p>
           <h3 style={{ margin: "0 0 0.5rem 0", fontSize: "1rem" }}>Individual</h3>
-          <ul style={{ margin: "0 0 1rem 0", paddingLeft: "1.25rem" }}>
+          <div style={{ display: "grid", gap: "0.5rem", marginBottom: "1rem" }}>
             {individual.map((t) => (
-              <li key={t.id} style={{ marginBottom: "0.5rem" }}>
-                <strong>{t.name}</strong> — {t.price_label}. {t.summary}
-              </li>
+              <p key={t.id} style={{ margin: 0 }}>
+                <strong>{t.name}</strong> — {t.price_label}.{" "}
+                <span className="muted">{firstSentence(t.summary)}</span>
+              </p>
             ))}
-          </ul>
+          </div>
           <h3 style={{ margin: "0 0 0.5rem 0", fontSize: "1rem" }}>Team</h3>
-          <ul style={{ margin: 0, paddingLeft: "1.25rem" }}>
+          <div style={{ display: "grid", gap: "0.5rem" }}>
             {team.map((t) => (
-              <li key={t.id} style={{ marginBottom: "0.5rem" }}>
-                <strong>{t.name}</strong> — {t.price_label}. {t.summary}
-              </li>
+              <p key={t.id} style={{ margin: 0 }}>
+                <strong>{t.name}</strong> — {t.price_label}.{" "}
+                <span className="muted">{firstSentence(t.summary)}</span>
+              </p>
             ))}
-          </ul>
+          </div>
           <p style={{ margin: "1rem 0 0 0" }}>
             <a href="/pricing">See full plans &amp; pricing →</a>
           </p>
+          <SlideDisclaimer line="Prices in Canadian dollars. Cancel anytime.">
+            Applicable tax is calculated automatically at checkout.
+          </SlideDisclaimer>
         </div>
       ),
     },
@@ -225,6 +275,11 @@ const client = new OpenAI({
             <summary>Is the free tier really free?</summary>
             <p>Yes. No account, no card. Free covers 2 scans a day — repo, pasted code, or vibe, all sharing the same limit — 2 identity audits a day, 5 fingerprints, and 7 days of audit history.</p>
           </details>
+          <SlideDisclaimer line="KeySentry finds and watches — it can't un-leak a key.">
+            If a key is exposed, rotate it first. Scanning and
+            monitoring help you catch the next leak sooner; they
+            don&apos;t replace rotation.
+          </SlideDisclaimer>
         </div>
       ),
     },
@@ -244,14 +299,17 @@ const client = new OpenAI({
         </div>
       </header>
 
-      {/* Hero — above the fold: one line what it does, one line how to
-          start, one prominent Get started button. Nothing else. */}
+      {/* Hero — above the fold: one what-it-does line, one how-to
+          line, one prominent Get started button. Nothing else. */}
       <section className="landing-hero" style={{ margin: "1.5rem 0 0 0" }}>
         <h1 style={{ margin: "0 0 0.75rem 0", fontSize: "2.1rem", lineHeight: 1.15 }}>
           A leaked API key is someone else&apos;s bill on your account.
         </h1>
+        <p style={{ margin: "0 0 0.25rem 0", fontSize: "1.1rem", color: "var(--muted)" }}>
+          KeySentry finds leaked AI API keys in seconds.
+        </p>
         <p style={{ margin: "0 0 1rem 0", fontSize: "1.1rem", color: "var(--muted)" }}>
-          Paste code or a repo link — KeySentry finds leaked AI API keys in seconds. Free to start, no account, no card.
+          Paste code or a repo link to start — free, no account, no card.
         </p>
         <div className="action-row" style={{ marginTop: 0 }}>
           <a href="/app" className="btn-primary ks-hero-cta" style={{ textDecoration: "none" }}>
@@ -265,7 +323,8 @@ const client = new OpenAI({
         <Carousel items={cards} label="About KeySentry" />
       </div>
 
-      {/* Closing CTA. */}
+      {/* Closing CTA — a text link, not a second button: the hero
+          holds the landing's one "Get started" button. */}
       <section
         style={{
           margin: "2.5rem 0 0 0",
@@ -277,13 +336,9 @@ const client = new OpenAI({
           Set it up once. Then stop worrying about leaked keys.
         </h2>
         <p style={{ margin: "0 0 1rem 0", color: "var(--muted)" }}>
-          Register your keys, and KeySentry keeps watch.
+          Register your keys, and KeySentry keeps watch.{" "}
+          <a href="/app">Open the scanner →</a>
         </p>
-        <div className="action-row" style={{ justifyContent: "center", marginTop: 0 }}>
-          <a href="/app" className="btn-primary" style={{ textDecoration: "none" }}>
-            Get started
-          </a>
-        </div>
       </section>
 
       <footer
