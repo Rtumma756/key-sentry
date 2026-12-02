@@ -23,6 +23,10 @@ import {
   getPlanId,
   type PlanDefinition,
 } from "@/lib/plans";
+import {
+  buildComparisonRows,
+  freeForeverLine,
+} from "@/lib/plan-comparison";
 
 /** Individual: solo use. Team: shared use. (Starter sits in Team —
  * it is the entry team tier even though its seat count is 1.) */
@@ -170,6 +174,60 @@ function TierCard({
   );
 }
 
+/** "Free vs paid at a glance" — rows built from the live plan data
+ * (lib/plan-comparison.ts), so prices and limits here always match
+ * the plan definitions. Enterprise is custom pricing and stays out
+ * of the table; it has its own card below. */
+function ComparisonTable({ tiers }: { tiers: PlanDefinition[] }) {
+  const { columns, rows } = buildComparisonRows(tiers);
+  return (
+    <section aria-label="Free vs paid at a glance" style={{ marginTop: "2rem" }}>
+      <h2 style={{ margin: "0 0 0.25rem 0" }}>Free vs paid at a glance</h2>
+      <p style={{ margin: "0 0 1rem 0", color: "var(--muted)" }}>
+        What each plan includes. Enterprise (custom pricing) is not in
+        this table — see its card below.
+      </p>
+      <div className="table-scroll">
+        <table className="savings-table data-table">
+          <thead>
+            <tr>
+              <th>What you get</th>
+              {columns.map((c) => (
+                <th key={c.id}>
+                  {c.name}
+                  <br />
+                  <span style={{ fontWeight: 400 }}>{c.price_label}</span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id}>
+                <td>
+                  <strong>{row.label}</strong>
+                </td>
+                {row.cells.map((cell, i) => (
+                  <td
+                    key={columns[i].id}
+                    style={
+                      cell.included
+                        ? undefined
+                        : { color: "var(--muted)" }
+                    }
+                  >
+                    {cell.text}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 function Section({
   title,
   subtitle,
@@ -292,6 +350,37 @@ export default function PricingPage() {
         Prices are in Canadian dollars; applicable tax is calculated
         automatically at checkout.
       </p>
+      <p
+        style={{
+          margin: "1rem 0 0 0",
+          padding: "0.75rem 1rem",
+          border: "1px solid var(--border)",
+          background: "var(--accent-bg)",
+          borderRadius: "8px",
+        }}
+      >
+        <strong>
+          {all.find((t) => t.id === "free")
+            ? freeForeverLine(all.find((t) => t.id === "free")!)
+            : "Free forever: the scanner, no account, no card."}
+        </strong>
+      </p>
+      <p
+        role="note"
+        style={{
+          margin: "1rem 0 0 0",
+          padding: "0.75rem 1rem",
+          border: "1px solid var(--warn-border)",
+          background: "var(--warn-bg)",
+          color: "var(--warn-text)",
+          borderRadius: "8px",
+        }}
+      >
+        Paid checkout isn&apos;t live yet — billing still needs the
+        account owner to finish Stripe onboarding, so an Upgrade button
+        will say checkout is unavailable instead of charging anything.
+        No payment can be taken from this page today.
+      </p>
       {error ? (
         <p
           role="alert"
@@ -307,6 +396,7 @@ export default function PricingPage() {
           {error}
         </p>
       ) : null}
+      <ComparisonTable tiers={all} />
       <Section
         title="Individual"
         subtitle="For solo use — one seat."
