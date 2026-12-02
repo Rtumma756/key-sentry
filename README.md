@@ -100,6 +100,11 @@ npm run build   # production build
   generate a safe .env.example with placeholder values only. A public
   repo scan also reports repo hygiene: committed .env files, .gitignore
   coverage, and whether a .env.example exists. All client-side.
+- **Monitoring status** — a status view on the scanner page
+  (`/api/monitor/status`, same tables the fingerprint/matches panels
+  use): fingerprints watched, open matches, what changed in the last
+  24 hours (new sightings vs keys seen again), last sighting, and the
+  next daily sweep (~02:00 UTC). No new outbound calls.
 - **Remediation** — every finding has an expandable checklist (revoke at the
   provider console, rotate, scrub git history, move to env vars, add to
   `.gitignore`, enable push protection) and a "Copy remediation report"

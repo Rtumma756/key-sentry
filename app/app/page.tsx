@@ -20,6 +20,7 @@ import {
   type GitignoreResult,
   type RepoHygiene,
 } from "@/lib/prevention";
+import { agoLabel } from "@/lib/monitoring";
 import { buildMarkdownReport, remediationSteps } from "@/lib/remediation";
 import { scanSources, type Finding, type ScanResult } from "@/lib/scan";
 import { getPlan } from "@/lib/plans";
@@ -2016,6 +2017,145 @@ function RepoHygienePanel({
   );
 }
 
+interface MonitorStatusData {
+  configured: boolean;
+  watched: number;
+  total: number;
+  open: number;
+  newCount: number;
+  resolved: number;
+  newLast24h: number;
+  resightedLast24h: number;
+  lastSeenAt: string | null;
+  oldestOpenFirstSeen: string | null;
+  nextSweepAt: string;
+  sweepSchedule: string;
+  autoMonitoring: boolean;
+  upgrade: {
+    message: string;
+    tier: string;
+    price: string;
+    unlocks: string;
+  } | null;
+}
+
+/** Monitoring status — what is watched, what changed in the last
+ * 24 hours, when the next sweep runs. Reads /api/monitor/status
+ * (same Postgres tables the fingerprint/matches panels use). */
+function MonitoringStatus() {
+  const [data, setData] = useState<MonitorStatusData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/monitor/status");
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(
+          (body as { error?: string } | null)?.error ??
+            "Monitoring status unavailable.",
+        );
+        setData(null);
+      } else {
+        setError(null);
+        setData(body as MonitorStatusData);
+      }
+    } catch {
+      setError("Could not reach the monitoring status API.");
+      setData(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  const changed = (data?.newLast24h ?? 0) + (data?.resightedLast24h ?? 0);
+  return (
+    <section
+      className="vault-panel"
+      aria-label="Monitoring status"
+      style={{ marginTop: "1rem" }}
+    >
+      <h2>Monitoring status</h2>
+      {loading && !data && !error ? (
+        <p className="progress-note">Loading monitoring status…</p>
+      ) : error ? (
+        <p className="error-banner">{error}</p>
+      ) : data ? (
+        <>
+          <div className="summary-bar" aria-label="Monitoring summary">
+            <div className="summary-stat">
+              <span className="stat-number">{data.watched}</span>
+              <span className="stat-label">fingerprints watched</span>
+            </div>
+            <div className="summary-stat">
+              <span className="stat-number">{data.open}</span>
+              <span className="stat-label">open matches</span>
+            </div>
+            <div className="summary-stat">
+              <span className="stat-number">{data.newLast24h}</span>
+              <span className="stat-label">new in last 24h</span>
+            </div>
+            <div className="summary-stat">
+              <span className="stat-number">{data.resightedLast24h}</span>
+              <span className="stat-label">seen again in last 24h</span>
+            </div>
+            <div className="summary-stat">
+              <span className="stat-number">{data.resolved}</span>
+              <span className="stat-label">resolved</span>
+            </div>
+          </div>
+          <p style={{ margin: "0.5rem 0" }}>
+            <strong>What changed: </strong>
+            {changed === 0
+              ? "nothing new in the last 24 hours — no watched key was seen again."
+              : `in the last 24 hours, ${data.newLast24h} new sighting${data.newLast24h === 1 ? "" : "s"} and ${data.resightedLast24h} key${data.resightedLast24h === 1 ? "" : "s"} seen again (still exposed).`}
+          </p>
+          <p style={{ margin: "0.5rem 0" }}>
+            <strong>Last sighting: </strong>
+            {data.lastSeenAt
+              ? `${agoLabel(data.lastSeenAt)} (${data.lastSeenAt.slice(0, 19).replace("T", " ")} UTC)`
+              : "no sightings yet"}
+            {" · "}
+            <strong>Next sweep: </strong>
+            {data.nextSweepAt.slice(0, 16).replace("T", " ")} UTC
+          </p>
+          <p className="muted" style={{ margin: "0.5rem 0" }}>
+            {data.sweepSchedule}.{" "}
+            {data.autoMonitoring
+              ? "The daily sweep re-checks every open match against the live file."
+              : "Auto-monitoring (the daily sweep) is not on the Free plan — fingerprint checks here are manual only."}
+            {data.open > 0 && data.oldestOpenFirstSeen
+              ? ` Oldest open match first seen ${agoLabel(data.oldestOpenFirstSeen)}.`
+              : ""}
+          </p>
+          {!data.autoMonitoring && (
+            <UpgradeBanner plan="free" feature="fingerprint_monitoring" />
+          )}
+          <div className="action-row">
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={refresh}
+              disabled={loading}
+            >
+              {loading ? "Refreshing…" : "Refresh status"}
+            </button>
+            <span className="char-count">
+              Status only — no scan is run, nothing is sent anywhere new.
+            </span>
+          </div>
+        </>
+      ) : null}
+    </section>
+  );
+}
+
 export default function Home() {
   const [input, setInput] = useState("");
   const [result, setResult] = useState<ScanResult | null>(null);
@@ -2894,6 +3034,8 @@ export default function Home() {
       )}
 
       <PreventSection scanProviders={findingProviders} />
+
+      <MonitoringStatus />
 
       {/* Pillars — one panel at a time: vault, fingerprint watch, matches.
           All three stay mounted (carousel hides, never unmounts) so an
