@@ -92,6 +92,14 @@ npm run build   # production build
   dedup, breakdown by provider and credential type, scan time. The accuracy
   box quotes the CLI prototype's fixture scorecard: 16 of 16 planted keys
   found, 0 false positives on the decoy set.
+- **Prevention** — a 3-step "Prevent leaks" flow on the scanner page:
+  check your .gitignore against the 6 secret-file rules (with a
+  sample to try), copy a pre-commit hook built from the same detector
+  list as the scanner (it honestly names the providers it cannot
+  catch — Together AI, Mistral, Cohere have no fixed key format), and
+  generate a safe .env.example with placeholder values only. A public
+  repo scan also reports repo hygiene: committed .env files, .gitignore
+  coverage, and whether a .env.example exists. All client-side.
 - **Remediation** — every finding has an expandable checklist (revoke at the
   provider console, rotate, scrub git history, move to env vars, add to
   `.gitignore`, enable push protection) and a "Copy remediation report"

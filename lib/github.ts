@@ -2,9 +2,21 @@
 // Uses only the unauthenticated public GitHub API (60 requests/hour) and
 // raw.githubusercontent.com. No token, no account, no server involved.
 
+import { checkRepoHygiene, type RepoHygiene } from "./prevention";
+
 export interface RepoFile {
   path: string;
   size: number;
+}
+
+export interface RepoScanBundle {
+  files: Array<{ name: string; text: string }>;
+  /** Every path in the repo tree (blobs), for hygiene checks. */
+  treePaths: string[];
+  /** Repo hygiene: committed .env files, .gitignore coverage, .env.example. */
+  hygiene: RepoHygiene;
+  /** The GitHub tree was truncated (large repo) — hygiene is partial. */
+  truncated: boolean;
 }
 
 export interface RepoScanProgress {
@@ -91,6 +103,8 @@ async function githubJson<T>(url: string): Promise<T> {
 function isTextFile(path: string, size: number): boolean {
   const base = path.split("/").pop() ?? "";
   if (SKIP_BASENAMES.has(base)) return false;
+  // .gitignore is fetched on purpose: the repo-hygiene check reads it.
+  if (base === ".gitignore") return true;
   if (base === ".env" || base.startsWith(".env.")) return true;
   const dot = base.lastIndexOf(".");
   if (dot === -1) {
@@ -107,15 +121,17 @@ function isTextFile(path: string, size: number): boolean {
   return TEXT_EXTENSIONS.has(base.slice(dot).toLowerCase());
 }
 
-/** Fetch a capped set of small text files from a public repo.
- * `signal` (optional) lets the caller stop the scan mid-flight — the
- * loop checks it between files and each fetch passes it through. */
+/** Fetch a capped set of small text files from a public repo, plus a
+ * hygiene report for the whole tree (committed .env files, .gitignore
+ * coverage, .env.example). `signal` (optional) lets the caller stop
+ * the scan mid-flight — the loop checks it between files and each
+ * fetch passes it through. */
 export async function fetchRepoFiles(
   owner: string,
   repo: string,
   onProgress: (p: RepoScanProgress) => void,
   signal?: AbortSignal,
-): Promise<Array<{ name: string; text: string }>> {
+): Promise<RepoScanBundle> {
   const meta = await githubJson<{ default_branch: string }>(
     `https://api.github.com/repos/${owner}/${repo}`,
   );
@@ -126,6 +142,10 @@ export async function fetchRepoFiles(
   }>(
     `https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`,
   );
+
+  const treePaths = tree.tree
+    .filter((e) => e.type === "blob")
+    .map((e) => e.path);
 
   const candidates = tree.tree
     .filter((e) => e.type === "blob" && e.size !== undefined)
@@ -168,5 +188,18 @@ export async function fetchRepoFiles(
     filesFetched: files.length,
     filesTotal: candidates.length,
   });
-  return files;
+  // Hygiene reads the fetched .gitignore (root first) — when it was
+  // not among the fetched files, coverage is reported as unchecked.
+  const gitignoreFile =
+    files.find((f) => f.name === ".gitignore") ??
+    files.find((f) => f.name.endsWith("/.gitignore"));
+  return {
+    files,
+    treePaths,
+    hygiene: checkRepoHygiene(
+      treePaths,
+      gitignoreFile ? gitignoreFile.text : null,
+    ),
+    truncated: tree.truncated === true,
+  };
 }

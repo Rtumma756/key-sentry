@@ -1421,6 +1421,49 @@ textarea {
   flex-wrap: wrap;
   justify-content: center;
 }
+
+/* Prevention steps — one photo banner per step (same photo, different
+   crop), content below on a plain surface so text stays readable in
+   both themes. Pre blocks scroll horizontally on narrow screens. */
+.ks-prevent-banner {
+  height: 110px;
+  border-radius: var(--radius) var(--radius) 0 0;
+  background-image: url("/keysentry-bg.jpg");
+  background-size: cover;
+  display: flex;
+  align-items: flex-end;
+  padding: 0.75rem 1rem;
+}
+.ks-prevent-banner span {
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.95rem;
+  border-radius: 6px;
+  padding: 0.2rem 0.6rem;
+}
+.ks-prevent-body {
+  padding: 0.75rem 0 0.25rem 0;
+}
+.ks-prevent-pre {
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.75rem;
+  overflow-x: auto;
+  max-width: 100%;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  margin: 0.5rem 0;
+  white-space: pre;
+}
+.ks-check-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  padding: 0.2rem 0;
+  margin: 0;
+}
 .ks-dot {
   width: 44px;
   height: 44px;

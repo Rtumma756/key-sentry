@@ -10,6 +10,16 @@ import SortableTh, { type SortDir } from "../components/SortableTh";
 import { useToast } from "../components/Toast";
 import { DEMO_CODE, DEMO_EXPECTED_FINDINGS } from "@/lib/demo";
 import { fetchRepoFiles, parseRepoUrl } from "@/lib/github";
+import {
+  buildEnvExample,
+  buildPrecommitHook,
+  checkGitignore,
+  envExampleProviders,
+  HOOK_INSTALL_STEPS,
+  hookUncatchableProviders,
+  type GitignoreResult,
+  type RepoHygiene,
+} from "@/lib/prevention";
 import { buildMarkdownReport, remediationSteps } from "@/lib/remediation";
 import { scanSources, type Finding, type ScanResult } from "@/lib/scan";
 import { getPlan } from "@/lib/plans";
@@ -1673,6 +1683,339 @@ function FindingsSection() {
   );
 }
 
+const SAMPLE_GITIGNORE = [
+  "# dependencies",
+  "node_modules/",
+  "",
+  "# logs",
+  "*.log",
+  "",
+].join("\n");
+
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      className="btn-secondary"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 2500);
+        } catch {
+          setCopied(false);
+        }
+      }}
+    >
+      {copied ? "Copied ✓" : label}
+    </button>
+  );
+}
+
+function PreventBanner({
+  step,
+  title,
+  position,
+}: {
+  step: string;
+  title: string;
+  position: string;
+}) {
+  return (
+    <div
+      className="ks-prevent-banner"
+      style={{ backgroundPosition: position }}
+      role="img"
+      aria-label={title}
+    >
+      <span>
+        {step} — {title}
+      </span>
+    </div>
+  );
+}
+
+function GitignoreStep() {
+  const [text, setText] = useState("");
+  const [checked, setChecked] = useState<GitignoreResult | null>(null);
+  return (
+    <div>
+      <PreventBanner step="Step 1 of 3" title="Check your .gitignore" position="center 20%" />
+      <div className="ks-prevent-body">
+        <p className="section-sub">
+          Paste your .gitignore — it never leaves your browser. We check
+          whether it actually covers secret files.
+        </p>
+        <textarea
+          className="paste-area"
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            setChecked(null);
+          }}
+          placeholder={"# Paste your .gitignore here…"}
+          rows={6}
+          aria-label=".gitignore content to check"
+          spellCheck={false}
+        />
+        <div className="action-row">
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => setChecked(checkGitignore(text))}
+            disabled={!text.trim()}
+          >
+            Check .gitignore
+          </button>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => {
+              setText(SAMPLE_GITIGNORE);
+              setChecked(null);
+            }}
+          >
+            Load a sample
+          </button>
+        </div>
+        {checked && (
+          <div style={{ marginTop: "0.75rem" }}>
+            <p style={{ margin: "0 0 0.5rem 0" }}>
+              <strong>
+                {checked.covered} of {checked.total} secret-file rules
+                covered.
+              </strong>
+            </p>
+            {checked.checks.map((c) => (
+              <p key={c.rule.id} className="ks-check-row">
+                <span aria-hidden="true">
+                  {c.covered ? "✓" : "✗"}
+                </span>
+                <span>
+                  <strong>{c.rule.label}</strong> —{" "}
+                  {c.covered
+                    ? `covered by \`${c.matchedLine}\``
+                    : c.rule.why}
+                </span>
+              </p>
+            ))}
+            {checked.negated.length > 0 && (
+              <p className="error-banner">
+                Warning: {checked.negated.join(", ")} un-ignores a file —
+                a negated line never counts as protection.
+              </p>
+            )}
+            {checked.missing.length > 0 && (
+              <div className="action-row" style={{ marginTop: "0.5rem" }}>
+                <CopyButton
+                  text={checked.suggestedAdditions.join("\n") + "\n"}
+                  label="Copy missing lines"
+                />
+                <span className="char-count">
+                  Add these lines to your .gitignore.
+                </span>
+              </div>
+            )}
+            {checked.missing.length === 0 && (
+              <p className="clean-banner" style={{ marginTop: "0.5rem" }}>
+                Covered — your .gitignore blocks the secret files we check
+                for.
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function HookStep() {
+  const hook = useMemo(() => buildPrecommitHook(), []);
+  return (
+    <div>
+      <PreventBanner step="Step 2 of 3" title="Block bad commits" position="center 55%" />
+      <div className="ks-prevent-body">
+        <p className="section-sub">
+          A pre-commit hook that refuses any commit adding a line with a
+          known AI key format — built from the same detector list as the
+          scanner.
+        </p>
+        <pre className="ks-prevent-pre">{hook}</pre>
+        <div className="action-row">
+          <CopyButton text={hook} label="Copy hook" />
+        </div>
+        <ol style={{ margin: "0.75rem 0 0 0", paddingLeft: "1.25rem" }}>
+          {HOOK_INSTALL_STEPS.map((s) => (
+            <li key={s}>{s}</li>
+          ))}
+        </ol>
+        <p className="muted">
+          Honest limit: it cannot catch{" "}
+          {hookUncatchableProviders().join(", ")} keys — those have no
+          fixed format, so only the scanner&apos;s entropy check finds
+          them. Run a full scan before pushing.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function EnvExampleStep({ scanProviders }: { scanProviders: string[] }) {
+  const all = useMemo(() => envExampleProviders(), []);
+  const [selected, setSelected] = useState<string[]>(() =>
+    scanProviders.length > 0 ? scanProviders : all,
+  );
+  // When a new scan lands with different providers, follow it.
+  useEffect(() => {
+    if (scanProviders.length > 0) setSelected(scanProviders);
+  }, [scanProviders]);
+  const text = useMemo(
+    () => buildEnvExample(selected),
+    [selected],
+  );
+  return (
+    <div>
+      <PreventBanner step="Step 3 of 3" title="Make .env safe" position="center 90%" />
+      <div className="ks-prevent-body">
+        <p className="section-sub">
+          A safe .env.example lists the variables your app needs with
+          placeholder values only — safe to commit, and contributors
+          never need a copy of your real .env.
+        </p>
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: "0.25rem 1rem",
+            marginBottom: "0.5rem",
+          }}
+        >
+          {all.map((p) => (
+            <label key={p} style={{ fontSize: "0.9rem" }}>
+              <input
+                type="checkbox"
+                checked={selected.includes(p)}
+                onChange={(e) =>
+                  setSelected((prev) =>
+                    e.target.checked
+                      ? [...prev, p]
+                      : prev.filter((x) => x !== p),
+                  )
+                }
+              />{" "}
+              {p}
+            </label>
+          ))}
+        </div>
+        <pre className="ks-prevent-pre">{text}</pre>
+        <div className="action-row">
+          <CopyButton text={text} label="Copy .env.example" />
+          <span className="char-count">
+            Placeholders only — the scanner finds nothing in this file.
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The prevention flow: 3 swipeable steps — check .gitignore, install
+ * the pre-commit hook, generate a safe .env.example. All client-side. */
+function PreventSection({ scanProviders }: { scanProviders: string[] }) {
+  return (
+    <section aria-label="Prevent leaks" id="prevent">
+      <Carousel
+        label="Prevent leaks"
+        hint="Drag or swipe, or use Next →"
+        items={[
+          { title: "Check .gitignore", body: <GitignoreStep /> },
+          { title: "Block bad commits", body: <HookStep /> },
+          {
+            title: "Make .env safe",
+            body: <EnvExampleStep scanProviders={scanProviders} />,
+          },
+        ]}
+      />
+      <p className="muted" style={{ margin: "0.5rem 0 0 0" }}>
+        Prevention runs entirely in your browser — nothing you paste here
+        is sent anywhere.
+      </p>
+    </section>
+  );
+}
+
+function RepoHygienePanel({
+  hygiene,
+  repoLabel,
+  truncated,
+}: {
+  hygiene: RepoHygiene;
+  repoLabel: string;
+  truncated: boolean;
+}) {
+  return (
+    <section
+      className="vault-panel"
+      aria-label={`Repo hygiene for ${repoLabel}`}
+      style={{ marginTop: "1rem" }}
+    >
+      <h2>Repo hygiene — {repoLabel}</h2>
+      <p className="ks-check-row">
+        <span aria-hidden="true">{hygiene.hasGitignore ? "✓" : "✗"}</span>
+        <span>
+          <strong>.gitignore</strong> —{" "}
+          {hygiene.hasGitignore
+            ? hygiene.gitignoreChecked
+              ? `present, covers ${hygiene.gitignore?.covered} of ${hygiene.gitignore?.total} secret-file rules`
+              : "present (content was not fetched, coverage unchecked)"
+            : "missing — nothing stops a .env file being committed next"}
+        </span>
+      </p>
+      <p className="ks-check-row">
+        <span aria-hidden="true">
+          {hygiene.envFiles.length === 0 ? "✓" : "✗"}
+        </span>
+        <span>
+          <strong>Committed .env files</strong> —{" "}
+          {hygiene.envFiles.length === 0
+            ? "none found"
+            : `${hygiene.envFiles.join(", ")} — rotate any key in them, then remove them from git history`}
+        </span>
+      </p>
+      <p className="ks-check-row">
+        <span aria-hidden="true">{hygiene.hasEnvExample ? "✓" : "✗"}</span>
+        <span>
+          <strong>.env.example</strong> —{" "}
+          {hygiene.hasEnvExample
+            ? "present"
+            : "missing — add one with placeholder values (step 3 below)"}
+        </span>
+      </p>
+      {hygiene.warnings.map((w) => (
+        <p key={w} className="error-banner">
+          {w}
+        </p>
+      ))}
+      {hygiene.warnings.length === 0 && (
+        <p className="clean-banner" style={{ marginTop: "0.5rem" }}>
+          Clean — no committed .env files and the .gitignore covers the
+          secret-file rules.
+        </p>
+      )}
+      {truncated && (
+        <p className="muted">
+          Large repo — the file tree was truncated by GitHub, so hygiene
+          covers only the files GitHub returned.
+        </p>
+      )}
+      <p style={{ margin: "0.75rem 0 0 0" }}>
+        <a href="#prevent">Fix this in Prevent leaks ↓</a>
+      </p>
+    </section>
+  );
+}
+
 export default function Home() {
   const [input, setInput] = useState("");
   const [result, setResult] = useState<ScanResult | null>(null);
@@ -1690,6 +2033,12 @@ export default function Home() {
     total: number;
   } | null>(null);
   const repoAbortRef = useRef<AbortController | null>(null);
+  // Hygiene report for the last repo scanned (null until one runs).
+  const [repoHygiene, setRepoHygiene] = useState<{
+    hygiene: RepoHygiene;
+    label: string;
+    truncated: boolean;
+  } | null>(null);
   const [storedIds, setStoredIds] = useState<string[]>([]);
   const [storeBusyId, setStoreBusyId] = useState<string | null>(null);
   const [storeNote, setStoreNote] = useState<string | null>(null);
@@ -1983,12 +2332,13 @@ export default function Home() {
     }
     setRepoError(null);
     setScanCapNote(null);
+    setRepoHygiene(null);
     setRepoBusy(true);
     const controller = new AbortController();
     repoAbortRef.current = controller;
     setRepoProgress({ stage: "Looking up repository…", fetched: 0, total: 0 });
     try {
-      const files = await fetchRepoFiles(
+      const bundle = await fetchRepoFiles(
         parsed.owner,
         parsed.repo,
         (p) => {
@@ -2000,6 +2350,7 @@ export default function Home() {
         },
         controller.signal,
       );
+      const files = bundle.files;
       if (files.length === 0) {
         setRepoError(
           "No scannable text files found in this repo (capped at 25 files, 200 KB each).",
@@ -2014,6 +2365,11 @@ export default function Home() {
       );
       setResult(r);
       setSourceLabel(`${parsed.owner}/${parsed.repo}`);
+      setRepoHygiene({
+        hygiene: bundle.hygiene,
+        label: `${parsed.owner}/${parsed.repo}`,
+        truncated: bundle.truncated,
+      });
       setCopied(false);
       setRepoProgress(null);
       pushToast(
@@ -2457,6 +2813,8 @@ export default function Home() {
           Fetches the repo&apos;s file tree from the public GitHub API and
           scans up to 25 small text files (max 200 KB each) in your browser.
           Unauthenticated GitHub API use is limited to 60 requests per hour.
+          It also checks repo hygiene — a committed .env file, a missing
+          or thin .gitignore, and whether a safe .env.example exists.
         </p>
         <div className="repo-row">
           <input
@@ -2526,6 +2884,16 @@ export default function Home() {
         )}
         {repoError && <p className="error-banner">{repoError}</p>}
       </section>
+
+      {repoHygiene && (
+        <RepoHygienePanel
+          hygiene={repoHygiene.hygiene}
+          repoLabel={repoHygiene.label}
+          truncated={repoHygiene.truncated}
+        />
+      )}
+
+      <PreventSection scanProviders={findingProviders} />
 
       {/* Pillars — one panel at a time: vault, fingerprint watch, matches.
           All three stay mounted (carousel hides, never unmounts) so an
