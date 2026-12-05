@@ -143,34 +143,39 @@ function SavingsPanel({
         cost at an assumed ${INCIDENT_RESPONSE_PER_KEY_USD.toLocaleString()}{" "}
         per abused key.
       </p>
-      <table className="savings-table">
-        <thead>
-          <tr>
-            <th>Scenario</th>
-            <th>Keys abused</th>
-            <th>Throughput</th>
-            <th>Window</th>
-            <th>Usage-bill savings</th>
-          </tr>
-        </thead>
-        <tbody>
-          {(
-            [
-              ["Conservative", savings.scenarios.conservative],
-              ["Expected", savings.scenarios.expected],
-              ["Worst-case", savings.scenarios.worstCase],
-            ] as const
-          ).map(([label, s]) => (
-            <tr key={label}>
-              <td>{label}</td>
-              <td>{Math.round(s.pAbuse * 100)}%</td>
-              <td>{s.throughputTokensPerDay / 1_000_000}M tok/day</td>
-              <td>{s.windowDays} days</td>
-              <td>{formatUsd(s.usageBillSavingsUsd)}</td>
+      {/* Benchmark: 5-column table — scrolls inside the panel instead
+          of widening the page past 390px. Short headers keep it
+          close to fitting outright. */}
+      <div className="table-scroll">
+        <table className="savings-table">
+          <thead>
+            <tr>
+              <th>Scenario</th>
+              <th>Abused</th>
+              <th>Throughput</th>
+              <th>Window</th>
+              <th>Savings</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {(
+              [
+                ["Conservative", savings.scenarios.conservative],
+                ["Expected", savings.scenarios.expected],
+                ["Worst-case", savings.scenarios.worstCase],
+              ] as const
+            ).map(([label, s]) => (
+              <tr key={label}>
+                <td>{label}</td>
+                <td data-label="Abused">{Math.round(s.pAbuse * 100)}%</td>
+                <td data-label="Throughput">{s.throughputTokensPerDay / 1_000_000}M tok/day</td>
+                <td data-label="Window">{s.windowDays} days</td>
+                <td data-label="Savings">{formatUsd(s.usageBillSavingsUsd)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <p className="breakdown">
         <strong>Expected case, by provider: </strong>
         {byProvider

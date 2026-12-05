@@ -341,15 +341,19 @@ export default function PricingPage() {
         <a href="/app">← Back to scanner</a>
         <ThemeToggle />
       </p>
-      <h1 style={{ margin: "0 0 0.5rem 0" }}>Plans &amp; pricing</h1>
-      <p style={{ margin: "0 0 0.5rem 0", color: "var(--muted)" }}>
-        Start free — no account, no card. Upgrade when you need more repos,
-        fingerprints, or team seats.
-      </p>
-      <p style={{ margin: 0, color: "var(--muted)", fontSize: "0.9rem" }}>
-        Prices are in Canadian dollars; applicable tax is calculated
-        automatically at checkout.
-      </p>
+      {/* Benchmark: intro text sits in the solid .app-header panel —
+          muted grey directly on the photo background fails contrast. */}
+      <header className="app-header">
+        <h1 style={{ margin: "0 0 0.5rem 0" }}>Plans &amp; pricing</h1>
+        <p style={{ margin: "0 0 0.5rem 0", color: "var(--muted)" }}>
+          Start free — no account, no card. Upgrade when you need more repos,
+          fingerprints, or team seats.
+        </p>
+        <p style={{ margin: 0, color: "var(--muted)", fontSize: "0.9rem" }}>
+          Prices are in Canadian dollars; applicable tax is calculated
+          automatically at checkout.
+        </p>
+      </header>
       <p
         style={{
           margin: "1rem 0 0 0",

@@ -47,6 +47,21 @@ function SlideDisclaimer({ line, children }: { line: string; children: ReactNode
   );
 }
 
+/** Nov 21, 2026 sweep — recorded results (see QUALITY-BAR.md).
+ * These are the sweep's own figures, kept in one place so the bars,
+ * the values and the text can never drift apart: every bar width is
+ * computed from these counts, never typed in. The dollar figures are
+ * the sweep's recorded modelled exposure (candidate savings, not
+ * money recovered) — the sweep data itself is not stored in the app,
+ * so they are recorded constants, not computed here. */
+const SWEEP_KEYS_FOUND = 604;
+const SWEEP_HIGH_CONFIDENCE = 467;
+const SWEEP_EXPECTED_EXPOSURE_USD = 371799.2;
+const SWEEP_RANGE_LOW_USD = 7006.83;
+const SWEEP_RANGE_HIGH_USD = 2968998.9;
+const fmtUsd = (n: number) =>
+  `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
 /** First sentence of a tier summary — keeps the pricing slide to one
  * short line per tier. Also keeps internal notes (e.g. the
  * billing-stub note on Enterprise) off the public landing; the full
@@ -150,22 +165,25 @@ const client = new OpenAI({
       title: "What the sweep found",
       body: (
         <div>
-          {/* Bar chart of the sweep figures — the app's own numbers. */}
-          <div className="ks-bars" role="img" aria-label="Sweep results: 604 real-looking keys found, 467 of them high-confidence leaks">
+          {/* Bar chart of the sweep figures — the app's own numbers.
+              Bar widths derive from the counts above (high-confidence
+              share = 467/604 ≈ 77%), so the chart can never disagree
+              with the values printed on it. */}
+          <div className="ks-bars" role="img" aria-label={`Sweep results: ${SWEEP_KEYS_FOUND} real-looking keys found, ${SWEEP_HIGH_CONFIDENCE} of them high-confidence leaks`}>
             <div className="ks-bar-row">
               <span className="ks-bar-label">Real-looking keys found</span>
               <span className="ks-bar-track"><span className="ks-bar-fill" style={{ width: "100%" }} /></span>
-              <strong className="ks-bar-value">604</strong>
+              <strong className="ks-bar-value">{SWEEP_KEYS_FOUND.toLocaleString()}</strong>
             </div>
             <div className="ks-bar-row">
               <span className="ks-bar-label">High-confidence leaks (score 80+)</span>
-              <span className="ks-bar-track"><span className="ks-bar-fill ks-bar-fill-high" style={{ width: "77%" }} /></span>
-              <strong className="ks-bar-value">467</strong>
+              <span className="ks-bar-track"><span className="ks-bar-fill ks-bar-fill-high" style={{ width: `${Math.round((SWEEP_HIGH_CONFIDENCE / SWEEP_KEYS_FOUND) * 100)}%` }} /></span>
+              <strong className="ks-bar-value">{SWEEP_HIGH_CONFIDENCE.toLocaleString()}</strong>
             </div>
           </div>
           <p style={{ margin: "0.75rem 0 0 0" }}>
-            <strong>$371,799.20</strong> expected exposure if those keys were used.{" "}
-            Range: <strong>$7,006.83 – $2,968,998.90</strong>.
+            <strong>{fmtUsd(SWEEP_EXPECTED_EXPOSURE_USD)}</strong> expected exposure if those keys were used.{" "}
+            Range: <strong>{fmtUsd(SWEEP_RANGE_LOW_USD)} – {fmtUsd(SWEEP_RANGE_HIGH_USD)}</strong>.
           </p>
           <p className="muted" style={{ margin: "0.5rem 0 0 0" }}>
             From the Nov 21, 2026 sweep of public code.

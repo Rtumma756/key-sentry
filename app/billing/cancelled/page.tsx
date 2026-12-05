@@ -10,10 +10,14 @@ export default function BillingCancelledPage() {
       <p style={{ margin: "0 0 1rem 0" }}>
         <a href="/app">← Back to scanner</a>
       </p>
-      <h1 style={{ margin: "0 0 0.5rem 0" }}>Checkout cancelled</h1>
-      <p style={{ margin: "0 0 0.5rem 0" }}>
-        No charge was made — you&apos;re still on your current plan.
-      </p>
+      {/* Benchmark: intro text sits in the solid .app-header panel —
+          plain text directly on the photo background is uneven. */}
+      <header className="app-header">
+        <h1 style={{ margin: "0 0 0.5rem 0" }}>Checkout cancelled</h1>
+        <p style={{ margin: "0 0 0.5rem 0" }}>
+          No charge was made — you&apos;re still on your current plan.
+        </p>
+      </header>
       <p style={{ margin: 0 }}>
         <a href="/pricing">Back to plans &amp; pricing</a>
       </p>

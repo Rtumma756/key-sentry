@@ -102,13 +102,17 @@ export default function AgentsPage() {
   return (
     <AppShell>
     <main className="app">
-      <h1>Agent Identity</h1>
-      <p className="muted">
-        Which agent holds which credential — registered from the CLI with{" "}
-        <code>aiscan agents inventory --json</code> and{" "}
-        <code>aiscan agents map --json</code>. Fingerprints and masked
-        values only; no raw keys are stored or shown.
-      </p>
+      {/* Benchmark: intro text sits in the solid .app-header panel —
+          muted grey directly on the photo background fails contrast. */}
+      <header className="app-header">
+        <h1>Agent Identity</h1>
+        <p className="muted">
+          Which agent holds which credential — registered from the CLI with{" "}
+          <code>aiscan agents inventory --json</code> and{" "}
+          <code>aiscan agents map --json</code>. Fingerprints and masked
+          values only; no raw keys are stored or shown.
+        </p>
+      </header>
       {audits ? (
         <div style={{ marginBottom: "1rem" }}>
           <CounterBadge

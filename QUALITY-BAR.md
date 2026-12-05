@@ -6,7 +6,7 @@ product is built: detection, privacy, vault, scoring, monitoring,
 billing, Genie, UI. Every item is covered by the regression suite
 (`npm test` + `npm run test:live`), and no fix or update ships unless
 the suite is green.
-Last updated: Dec 3, 2026.
+Last updated: Dec 5, 2026.
 
 ## Detection (never drop)
 
@@ -148,6 +148,25 @@ Last updated: Dec 3, 2026.
    rotate, scrub git history, move to env vars, add to `.gitignore`,
    enable push protection) plus a "Copy remediation report" button
    that copies Markdown with masked keys only.
+4. **Quality benchmark (user, Dec 5, 2026): the ChatGPT "Matter
+   financial intelligence" dashboard** (see
+   `~/workspace/docketca/DOCKETCA-MATTER-PAGE-REVIEW.md` and
+   `~/workspace/docketca/DOCKETCA-FINANCIAL-INTELLIGENCE.md`) is the
+   bar for every screen, dashboard, report and transition in
+   KeySentry: clean typography and hierarchy, generous spacing,
+   restrained colour (one accent + muted neutrals, colour never the
+   only signal — severity always carries a text label too), a visible
+   value on every bar and segment, every label fully legible at 390px
+   (no truncated labels, no dropped chart labels, no clipped pills,
+   no page overflow), every figure computed live from the underlying
+   data (scan results, the savings model, `lib/plans.ts` — the
+   landing sweep bars derive their widths from the recorded sweep
+   counts, 467/604 ≈ 77%), smooth transitions between screens and
+   states. Wide tables live in a `.table-scroll` container — the page
+   itself never widens past 390px. Intro and muted text sits in a
+   solid panel, never directly on the photographic background.
+   (`tests/ui-benchmark.test.mjs`; rendered 390px + desktop
+   screenshots in the headless audit.)
 
 ## Pilot (status, not a quality claim)
 

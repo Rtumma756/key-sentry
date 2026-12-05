@@ -63,7 +63,10 @@ export default function McpPage() {
             raw key. A value that looks like a raw key is refused, and
             nothing of it is logged.
           </p>
-          <table>
+          {/* Benchmark: the tools table scrolls inside the section
+              instead of squeezing its columns at 390px. */}
+          <div className="table-scroll">
+            <table className="savings-table data-table">
             <thead>
               <tr>
                 <th>Tool</th>
@@ -108,6 +111,7 @@ export default function McpPage() {
               </tr>
             </tbody>
           </table>
+          </div>
           <p className="muted">
             The server never returns raw keys — only fingerprints and masked
             (first 4 characters) forms already present in your local results.

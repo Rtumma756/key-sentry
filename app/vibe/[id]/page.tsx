@@ -99,9 +99,11 @@ export default function VibeReportPage({
     return (
       <AppShell>
       <main style={{ maxWidth: 720, margin: "0 auto", padding: "2rem 1rem" }}>
-        <h1>Report not found</h1>
-        <p role="alert">{error}</p>
-        <a href="/vibe">Run a new scan →</a>
+        <header className="app-header">
+          <h1>Report not found</h1>
+          <p role="alert">{error}</p>
+        </header>
+        <p><a href="/vibe">Run a new scan →</a></p>
       </main>
       </AppShell>
     );
@@ -119,18 +121,22 @@ export default function VibeReportPage({
   return (
     <AppShell>
     <main style={{ maxWidth: 860, margin: "0 auto", padding: "2rem 1rem" }}>
-      <h1>Vibe-code security report</h1>
-      <p>
-        <strong>{report.repoUrl}</strong>
-        <br />
-        Scanned {new Date(report.createdAt).toLocaleString()} ·{" "}
-        {report.filesScanned} files · {report.summary.total} finding(s)
-      </p>
-      <p>
-        {Object.entries(report.summary.bySeverity)
-          .map(([sev, n]) => `${sev}: ${n}`)
-          .join(" · ") || "No issues found. 🎉"}
-      </p>
+      {/* Benchmark: intro text sits in the solid .app-header panel —
+          the repo URL and summary directly on the photo wash out. */}
+      <header className="app-header">
+        <h1>Vibe-code security report</h1>
+        <p>
+          <strong>{report.repoUrl}</strong>
+          <br />
+          Scanned {new Date(report.createdAt).toLocaleString()} ·{" "}
+          {report.filesScanned} files · {report.summary.total} finding(s)
+        </p>
+        <p>
+          {Object.entries(report.summary.bySeverity)
+            .map(([sev, n]) => `${sev}: ${n}`)
+            .join(" · ") || "No issues found. 🎉"}
+        </p>
+      </header>
       <button
         onClick={copyShareLink}
         style={{
@@ -181,14 +187,17 @@ export default function VibeReportPage({
           No findings match these filters.
         </p>
       ) : (
-        <table
-          className="data-table"
-          style={{
-            width: "100%",
-            borderCollapse: "collapse",
-            background: "var(--surface)",
-          }}
-        >
+        /* Benchmark: 4-column findings table — scrolls inside the
+           panel instead of widening the page past 390px. */
+        <div className="table-scroll">
+          <table
+            className="savings-table data-table"
+            style={{
+              width: "100%",
+              borderCollapse: "collapse",
+              background: "var(--surface)",
+            }}
+          >
           <thead>
             <tr>
               <th style={{ textAlign: "left", padding: "0.5rem" }}>Severity</th>
@@ -240,15 +249,18 @@ export default function VibeReportPage({
               </tr>
             ))}
           </tbody>
-        </table>
+          </table>
+        </div>
       )}
-      <p style={{ color: "var(--muted)" }}>
-        Masked values show only the first 4 characters; full keys are never
-        shown. Fingerprints are SHA-256 (first 16 hex chars).
-      </p>
-      <p>
-        <a href="/vibe">Scan another repo →</a>
-      </p>
+      <div className="page-note">
+        <p style={{ margin: 0 }}>
+          Masked values show only the first 4 characters; full keys are never
+          shown. Fingerprints are SHA-256 (first 16 hex chars).
+        </p>
+        <p>
+          <a href="/vibe">Scan another repo →</a>
+        </p>
+      </div>
     </main>
     </AppShell>
   );

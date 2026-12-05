@@ -1413,6 +1413,10 @@ textarea {
 .ks-carousel-btn {
   min-height: 44px;
   min-width: 44px;
+  /* Benchmark: labels stay on one line at 390px — a wrapped
+     "← Previous" reads as two labels. The nav wraps whole buttons
+     to a new row instead (flex-wrap is on). */
+  white-space: nowrap;
 }
 .ks-carousel-dots {
   display: flex;
@@ -1488,6 +1492,36 @@ textarea {
 }
 
 /* ---------------- Mini cards, flow diagrams, bars ---------------- */
+/* Benchmark (Dec 5, 2026 — DocketCA "Matter financial intelligence"):
+   every figure is computed from the underlying data, every bar shows
+   its value, every label is legible at 390px. The savings scenario
+   table is 5 columns: it lives in a .table-scroll so the page never
+   widens past 390px, with tightened cells so it usually fits outright. */
+.savings-panel .table-scroll {
+  margin-bottom: 10px;
+}
+.savings-panel .table-scroll .savings-table {
+  margin-bottom: 0;
+}
+.ks-timeline li {
+  /* Audit event ids / resources are long unbroken strings — wrap
+     them instead of letting the timeline widen the page. */
+  overflow-wrap: anywhere;
+}
+/* Trailing note on a page whose intro sits in .app-header: a small
+   solid panel so muted text never sits directly on the photo
+   background (benchmark: muted-on-photo fails contrast). */
+.page-note {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.page-note p {
+  margin: 4px 0;
+}
 .ks-mini-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -1665,6 +1699,57 @@ textarea {
   }
   .ks-ba-arrow {
     transform: rotate(90deg);
+  }
+  /* Savings scenario table: 5 columns — tighten cells so the table
+     fits 390px outright in the common case; .table-scroll still
+     catches anything wider. At phone width the table becomes stacked
+     scenario cards (benchmark: stacked row layout) so every value is
+     visible with no horizontal scrolling at all. */
+  .savings-panel .savings-table {
+    font-size: 12px;
+  }
+  .savings-panel .savings-table th,
+  .savings-panel .savings-table td {
+    padding: 6px 8px;
+  }
+  .savings-panel .table-scroll {
+    overflow-x: visible;
+    border: none;
+    background: transparent;
+  }
+  .savings-panel .savings-table thead {
+    display: none;
+  }
+  .savings-panel .savings-table,
+  .savings-panel .savings-table tbody,
+  .savings-panel .savings-table tr,
+  .savings-panel .savings-table td {
+    display: block;
+    width: auto;
+  }
+  .savings-panel .savings-table tr {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin-bottom: 8px;
+    padding: 8px 12px;
+  }
+  .savings-panel .savings-table td {
+    border: none;
+    padding: 2px 0;
+    font-size: 13px;
+  }
+  .savings-panel .savings-table td::before {
+    content: attr(data-label) ": ";
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .savings-panel .savings-table td:first-child {
+    font-weight: 700;
+    font-size: 14px;
+  }
+  .savings-panel .savings-table td:first-child::before {
+    content: none;
   }
 }
 

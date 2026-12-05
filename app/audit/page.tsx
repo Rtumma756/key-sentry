@@ -336,7 +336,9 @@ export default function AuditPage() {
                 {verifyResult.continuedFromArchive &&
                   " (Chain continues from an archived segment.)"}
               </p>
-              <ul>
+              {/* Benchmark: long event ids / hashes wrap instead of
+                  widening the page past 390px. */}
+              <ul className="ks-timeline">
                 {verifyResult.events.map((item) => (
                   <li key={item.index}>
                     [{item.index}] {item.ok ? "PASS" : "FAIL"}{" "}
@@ -355,7 +357,7 @@ export default function AuditPage() {
               {alerts.length === 0 ? (
                 <p className="muted">No alerts — nothing breached a threshold.</p>
               ) : (
-                <ul>
+                <ul className="ks-timeline">
                   {alerts.map((alert, i) => (
                     <li key={i}>
                       <strong>{alert.detector}</strong> [{alert.severity}] —{" "}
@@ -407,7 +409,7 @@ export default function AuditPage() {
                 {events.length} event(s).
               </p>
             ) : (
-              <ol>
+              <ol className="ks-timeline">
                 {visibleEvents.map((event) => (
                   <li key={event.event_id} style={{ marginBottom: 12 }}>
                     <div>

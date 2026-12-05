@@ -95,13 +95,18 @@ export default function VibeScanPage() {
   return (
     <AppShell>
     <main style={{ maxWidth: 720, margin: "0 auto", padding: "2rem 1rem" }}>
-      <h1>Vibe-code security scan</h1>
-      <p>
-        Paste a public GitHub repo link and get a plain-language security
-        report: leaked API keys, open databases, missing sign-in checks,
-        and more. No account, no install — and keys are never shown in
-        full, only the first 4 characters.
-      </p>
+      {/* Benchmark: intro text sits in the solid .app-header panel —
+          dark text directly on the photo background is uneven, and the
+          muted note below it washes out entirely. */}
+      <header className="app-header">
+        <h1>Vibe-code security scan</h1>
+        <p>
+          Paste a public GitHub repo link and get a plain-language security
+          report: leaked API keys, open databases, missing sign-in checks,
+          and more. No account, no install — and keys are never shown in
+          full, only the first 4 characters.
+        </p>
+      </header>
       {counters?.vibe_scans ? (
         <div style={{ marginBottom: "1rem" }}>
           <CounterBadge
@@ -180,7 +185,7 @@ export default function VibeScanPage() {
           <a href={`/vibe/${result.reportId}`}>View the full report →</a>
         </section>
       ) : null}
-      <p style={{ color: "var(--muted)" }}>
+      <p className="page-note">
         Only public repos. At most 100 files, 200 KB each, 5 MB total.
         Reports are shareable links and show masked values only.
       </p>
