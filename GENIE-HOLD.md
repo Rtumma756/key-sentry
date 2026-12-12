@@ -13,7 +13,7 @@ persisted chat history at all.
   the landing page has no live scan data). Opening the panel starts a
   Talk session; End / close / idle auto-end ends it and discards the
   transcript.
-- Voice: Gemini Live first (`gemini-3.8-live`, free tier, ephemeral
+- Voice: Gemini Live first (`gemini-4-live` primary, `gemini-3.8-live` seamless fallback, then TTS/browser, free tier, ephemeral
   token from `/api/genie-live-token` — `bidiGenerateContentSetup` +
   `fieldMask`, never `liveConnectConstraints`), browser voice
   (Web Speech, en-US) as fallback. No typing fallback: if no voice

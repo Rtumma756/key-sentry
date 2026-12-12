@@ -22,7 +22,7 @@
     "dev": "next dev",
     "lint": "next lint",
     "start": "next start",
-    "test": "node tests/rate-limit.test.mjs && node tests/usage-limits.test.mjs && node tests/vibe-scan.test.mjs && node tests/audit.test.mjs && node tests/agents.test.mjs && node tests/plans.test.mjs && node tests/caps.test.mjs && node tests/billing.test.mjs && node tests/genie.test.mjs && node tests/prevention.test.mjs && node tests/monitoring.test.mjs && node tests/plan-comparison.test.mjs && node tests/ui-benchmark.test.mjs && node tests/detectors.test.mjs",
+    "test": "node tests/rate-limit.test.mjs && node tests/usage-limits.test.mjs && node tests/vibe-scan.test.mjs && node tests/audit.test.mjs && node tests/agents.test.mjs && node tests/plans.test.mjs && node tests/caps.test.mjs && node tests/billing.test.mjs && node tests/genie.test.mjs && node tests/genie-model.test.mjs && node tests/prevention.test.mjs && node tests/monitoring.test.mjs && node tests/plan-comparison.test.mjs && node tests/ui-benchmark.test.mjs && node tests/detectors.test.mjs",
     "test:live": "node tests/live-smoke.mjs"
   },
   "version": "0.1.0"

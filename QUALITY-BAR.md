@@ -120,7 +120,7 @@ Last updated: Dec 5, 2026.
 
 1. **Talk only, English only (user, Nov 29, 2026).** No typing, no
    text input, no chips, no persisted chat history. Gemini Live
-   first (`gemini-3.8-live`, ephemeral token — the key never reaches
+   first (`gemini-4-live` primary, `gemini-3.8-live` seamless fallback, then TTS/browser, ephemeral token — the key never reaches
    the browser), browser voice fallback, plain notice when no voice
    path works. No Telugu/Gujarati replies, no language toggle.
    (`tests/genie.test.mjs`)
