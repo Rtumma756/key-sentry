@@ -326,22 +326,70 @@ const client = new OpenAI({
 
       {/* Hero — above the fold: one what-it-does line, one how-to
           line, one prominent Get started button. Nothing else. */}
-      <section className="landing-hero" style={{ margin: "1.5rem 0 0 0" }}>
-        <h1 style={{ margin: "0 0 0.75rem 0", fontSize: "2.1rem", lineHeight: 1.15 }}>
-          A leaked API key is someone else&apos;s bill on your account.
-        </h1>
-        <p style={{ margin: "0 0 0.25rem 0", fontSize: "1.1rem", color: "var(--muted)" }}>
-          KeySentry finds leaked AI API keys in seconds.
-        </p>
-        <p style={{ margin: "0 0 1rem 0", fontSize: "1.1rem", color: "var(--muted)" }}>
-          Paste code or a repo link to start — free, no account, no card.
-        </p>
-        <div className="action-row" style={{ marginTop: 0 }}>
-          <a href="/app" className="btn-primary ks-hero-cta" style={{ textDecoration: "none" }}>
-            Get started
-          </a>
+      <section className="landing-hero ks-premium-hero">
+        <div className="ks-hero-copy">
+          <p className="ks-eyebrow"><span aria-hidden="true">◆</span> Hashes only · Masked reports · Never tested</p>
+          <h1>
+            A leaked API key is someone else&apos;s bill on your account.
+          </h1>
+          <p className="ks-hero-sub">
+            KeySentry finds leaked AI API keys in seconds.
+          </p>
+          <p className="ks-hero-sub">
+            Paste code or a repo link to start — free, no account, no card.
+          </p>
+          <div className="action-row ks-hero-actions">
+            <a href="/app" className="btn-primary ks-hero-cta">
+              Get started
+            </a>
+            <a href="/pricing" className="ks-hero-secondary">See pricing</a>
+          </div>
+          <p className="ks-hero-note">Scanning runs in your browser. Keys are shown masked — first 4 characters only.</p>
+        </div>
+        {/* Real product UI, example data only — same labelled example
+            finding as the carousel below, never a real key. */}
+        <div className="ks-product-mock" aria-label="Example KeySentry finding, not a real key">
+          <div className="ks-mock-chrome" aria-hidden="true">
+            <span /><span /><span />
+            <strong>KeySentry scanner</strong>
+            <em>Example</em>
+          </div>
+          <div className="ks-mock-body">
+            <p className="ks-mock-kicker">IN PUBLIC CODE — EXAMPLE, NOT A REAL KEY</p>
+            <div className="finding-card severity-high ks-mock-finding">
+              <div className="finding-head">
+                <h3>Anthropic API key</h3>
+                <span className="severity-badge high">Confirmed leak · Score 92</span>
+              </div>
+              <p className="finding-meta">
+                Shown as <code>sk-a…</code> only — never the full key.
+              </p>
+              <div className="ks-score-row">
+                <span>Confidence</span>
+                <span className="ks-score-track" aria-hidden="true"><span style={{ width: "92%" }} /></span>
+                <strong>92 / 100</strong>
+              </div>
+              <ol className="ks-mock-steps">
+                <li>Rotate the key.</li>
+                <li>Remove it from the repo.</li>
+                <li>Done.</li>
+              </ol>
+            </div>
+            <div className="ks-mock-stats">
+              <div><strong>80+</strong><span>Confirmed leak</span></div>
+              <div><strong>50–79</strong><span>Needs review</span></div>
+              <div><strong>&lt;50</strong><span>Excluded</span></div>
+            </div>
+          </div>
         </div>
       </section>
+
+      <ul className="ks-trust-strip" aria-label="How KeySentry protects you">
+        <li><span aria-hidden="true">⬡</span><div><strong>Hashes only</strong><small>Your key never leaves your machine</small></div></li>
+        <li><span aria-hidden="true">◉</span><div><strong>Masked reports</strong><small>First 4 characters only</small></div></li>
+        <li><span aria-hidden="true">⬢</span><div><strong>Never tested</strong><small>Found keys are never called</small></div></li>
+        <li><span aria-hidden="true">◆</span><div><strong>Scored 0–100</strong><small>80+ confirmed, 50–79 review</small></div></li>
+      </ul>
 
       {/* Everything else, one card at a time. */}
       <div style={{ marginTop: "2rem" }}>

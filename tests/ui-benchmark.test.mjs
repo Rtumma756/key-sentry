@@ -107,4 +107,11 @@ check("carousel buttons keep their label on one line", () => {
   assert.ok(/\.ks-carousel-btn\s*\{[^}]*white-space:\s*nowrap/.test(css));
 });
 
+check("premium hero: product mock is labelled example, trust strip present", () => {
+  assert.ok(landing.includes("ks-product-mock"));
+  assert.ok(landing.includes("EXAMPLE, NOT A REAL KEY"));
+  assert.ok(landing.includes("ks-trust-strip"));
+  assert.ok(css.includes("ks-premium-hero"));
+});
+
 console.log(`\nui-benchmark: ${passed} checks passed`);
