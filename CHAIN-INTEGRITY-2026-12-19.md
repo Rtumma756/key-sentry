@@ -17,7 +17,15 @@ Unauthenticated request → 401. Authenticated counts-only result
 Sensitive Vercel env values are not readable via the connector, so
 the check ran inside a Preview deployment (same hosted DB) with a
 one-time token (SHA-256 in code, token never committed); the route
-was removed immediately after and the removal re-deployed/verified.
+was removed from HEAD immediately after; new Preview
+`key-sentry-2vtwbfz6a-rtumma756.vercel.app` (@ `635856c`, READY,
+home 200) no longer contains it in source. The OLD Preview
+deployment still contains the token-gated route (deployments are
+immutable); the one-time token was destroyed and only its SHA-256
+is in that commit, so it is not practically callable — deleting
+that old deployment needs Vercel access/approval and is owed.
+Diagnostic-route 404 on the new Preview was not verified (approval
+timeout on the check) — do not claim it.
 No DDL, no writes, no row content returned.
 
 ## Unique prev_hash index — proposal (approval owed, NOT run)
@@ -26,6 +34,7 @@ No DDL, no writes, no row content returned.
 ```sql
 CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS vault_audit_prev_hash_uidx
   ON vault_audit (prev_hash) WHERE prev_hash <> '';
+-- audit_events only AFTER the table exists (it does not today):
 CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS audit_events_prev_hash_uidx
   ON audit_events (prev_hash) WHERE prev_hash <> '';
 ```

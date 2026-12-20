@@ -74,7 +74,13 @@ export interface ChainVerdict {
 
 export function verdictFor(
   table: ChainTable,
-  counts: { total: number; chained: number; unchained: number },
+  counts: {
+    total: number;
+    chained: number;
+    unchained: number;
+    distinctPrev?: number;
+    distinctEvent?: number;
+  },
   forks: { c: number }[],
   orphanPrev: number,
 ): ChainVerdict {
@@ -87,6 +93,12 @@ export function verdictFor(
   } else if (counts.unchained > 0) {
     indexReady = false;
     reason = "unchained legacy rows remain — backfill must finish/verify no-op before indexing";
+  } else if (
+    counts.distinctEvent !== undefined &&
+    counts.distinctEvent < counts.chained
+  ) {
+    indexReady = false;
+    reason = "duplicate event_hash values exist — chain identity broken, investigate before indexing";
   } else if (orphanPrev > 0) {
     indexReady = false;
     reason = "orphan prev_hash rows exist — chain linkage broken, investigate before indexing";
