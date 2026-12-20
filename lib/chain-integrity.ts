@@ -23,18 +23,29 @@
 export const CHAIN_TABLES = ["vault_audit", "audit_events"] as const;
 export type ChainTable = (typeof CHAIN_TABLES)[number];
 
+/** Runtime allowlist — the union type alone does not stop a cast. */
+export function assertChainTable(table: string): asserts table is ChainTable {
+  if (!(CHAIN_TABLES as readonly string[]).includes(table)) {
+    throw new Error(`not a chain table: ${table}`);
+  }
+}
+
 /** Aggregate fork/orphan counts for one chain table (read-only). */
 export function chainCountsSql(table: ChainTable): string {
+  assertChainTable(table);
   return `SELECT count(*)::int AS total,
     count(*) FILTER (WHERE prev_hash <> '')::int AS chained,
     count(*) FILTER (WHERE prev_hash = '')::int AS unchained,
     count(DISTINCT prev_hash) FILTER (WHERE prev_hash <> '')::int AS distinct_prev,
-    count(DISTINCT event_hash) FILTER (WHERE event_hash <> '')::int AS distinct_event
+    count(DISTINCT event_hash) FILTER (WHERE event_hash <> '')::int AS distinct_event,
+    count(*) FILTER (WHERE prev_hash IS NULL)::int AS null_prev,
+    count(*) FILTER (WHERE prev_hash = repeat('0', 64))::int AS genesis_rows
     FROM ${table}`;
 }
 
 /** Duplicate prev_hash groups = forks. Hash truncated in output. */
 export function chainForksSql(table: ChainTable): string {
+  assertChainTable(table);
   return `SELECT left(prev_hash, 12) AS prev_prefix, count(*)::int AS c,
     min(id)::int AS min_id, max(id)::int AS max_id
     FROM ${table} WHERE prev_hash <> ''
@@ -43,6 +54,7 @@ export function chainForksSql(table: ChainTable): string {
 
 /** Rows whose prev_hash points at no stored event_hash (excl. genesis). */
 export function chainOrphansSql(table: ChainTable): string {
+  assertChainTable(table);
   return `SELECT count(*)::int AS c FROM ${table} a
     WHERE a.prev_hash <> '' AND a.prev_hash <> repeat('0', 64)
     AND NOT EXISTS (SELECT 1 FROM ${table} b WHERE b.event_hash = a.prev_hash)`;
@@ -55,6 +67,7 @@ export function chainOrphansSql(table: ChainTable): string {
  * part of ensure*Tables() first-use DDL.
  */
 export function uniquePrevHashIndexSql(table: ChainTable): string {
+  assertChainTable(table);
   return `CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS ${table}_prev_hash_uidx
     ON ${table} (prev_hash) WHERE prev_hash <> ''`;
 }
@@ -78,31 +91,33 @@ export function verdictFor(
     total: number;
     chained: number;
     unchained: number;
-    distinctPrev?: number;
-    distinctEvent?: number;
+    distinctPrev: number;
+    distinctEvent: number;
+    nullPrev: number;
+    genesisRows: number;
   },
   forks: { c: number }[],
   orphanPrev: number,
 ): ChainVerdict {
-  const forkRows = forks.reduce((s, f) => s + f.c, 0);
-  let indexReady = true;
-  let reason = "no forks, no unchained rows — index can be created";
-  if (forks.length > 0) {
-    indexReady = false;
-    reason = "FORKED: duplicate prev_hash groups exist — investigate, do not rewrite, index creation would fail";
-  } else if (counts.unchained > 0) {
-    indexReady = false;
-    reason = "unchained legacy rows remain — backfill must finish/verify no-op before indexing";
-  } else if (
-    counts.distinctEvent !== undefined &&
-    counts.distinctEvent < counts.chained
-  ) {
-    indexReady = false;
-    reason = "duplicate event_hash values exist — chain identity broken, investigate before indexing";
-  } else if (orphanPrev > 0) {
-    indexReady = false;
-    reason = "orphan prev_hash rows exist — chain linkage broken, investigate before indexing";
-  }
+  assertChainTable(table);
+  const forkRows = forks.reduce((sum, f) => sum + f.c, 0);
+  const problems: string[] = [];
+  if (forks.length > 0)
+    problems.push("FORKED: duplicate prev_hash groups — investigate, do not rewrite");
+  if (counts.unchained > 0)
+    problems.push("unchained legacy rows remain — backfill must verify no-op first");
+  if (counts.nullPrev > 0)
+    problems.push("NULL prev_hash rows exist — column nullability/schema drift");
+  if (counts.total !== counts.chained + counts.unchained + counts.nullPrev)
+    problems.push("count reconciliation failed (total != chained+unchained+null)");
+  if (counts.distinctPrev !== counts.chained)
+    problems.push("distinct prev_hash != chained rows");
+  if (counts.distinctEvent !== counts.chained)
+    problems.push("duplicate/missing event_hash values");
+  if (counts.chained > 0 && counts.genesisRows !== 1)
+    problems.push(`genesis rows = ${counts.genesisRows}, expected exactly 1`);
+  if (orphanPrev > 0)
+    problems.push("orphan prev_hash rows — chain linkage broken");
   return {
     table,
     total: counts.total,
@@ -111,7 +126,10 @@ export function verdictFor(
     forkGroups: forks.length,
     forkRows,
     orphanPrev,
-    indexReady,
-    reason,
+    indexReady: problems.length === 0,
+    reason:
+      problems.length === 0
+        ? "counts reconcile, one genesis, no forks/orphans — index can be created (adjacency/hash recomputation not proven by counts)"
+        : problems.join("; "),
   };
 }

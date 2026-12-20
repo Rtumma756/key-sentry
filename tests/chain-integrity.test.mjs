@@ -36,7 +36,7 @@ check("orphan SQL excludes genesis and empty prev", () => {
 check("verdict blocks index on fork / unchained / orphan", () => {
   assert.match(src, /FORKED: duplicate prev_hash/);
   assert.match(src, /unchained legacy rows remain/);
-  assert.match(src, /orphan prev_hash rows exist/);
+  assert.match(src, /orphan prev_hash rows/);
 });
 
 check("no DDL is executed by this module", () => {
@@ -44,3 +44,25 @@ check("no DDL is executed by this module", () => {
 });
 
 console.log(`\nchain-integrity: ${passed} checks passed`);
+
+// Executed verdict/SQL tests (not regex-only).
+const { verdictFor, chainCountsSql, uniquePrevHashIndexSql } =
+  await import("../lib/chain-integrity.ts");
+const clean = { total: 3, chained: 3, unchained: 0, distinctPrev: 3, distinctEvent: 3, nullPrev: 0, genesisRows: 1 };
+check("verdict: clean reconciled counts index-ready", () => {
+  assert.equal(verdictFor("vault_audit", clean, [], 0).indexReady, true);
+});
+check("verdict: cycle/no-genesis blocked", () => {
+  assert.equal(verdictFor("vault_audit", { ...clean, genesisRows: 0 }, [], 0).indexReady, false);
+});
+check("verdict: NULL prev + reconciliation blocked", () => {
+  assert.equal(verdictFor("vault_audit", { total: 3, chained: 2, unchained: 0, distinctPrev: 2, distinctEvent: 2, nullPrev: 1, genesisRows: 1 }, [], 0).indexReady, false);
+});
+check("verdict: duplicate event_hash blocked", () => {
+  assert.equal(verdictFor("vault_audit", { ...clean, distinctEvent: 2 }, [], 0).indexReady, false);
+});
+check("runtime allowlist rejects crafted table", () => {
+  assert.throws(() => chainCountsSql("vault_audit; DROP TABLE x"), /not a chain table/);
+  assert.match(uniquePrevHashIndexSql("audit_events"), /audit_events_prev_hash_uidx/);
+});
+console.log(`\nchain-integrity executed: ${passed} checks total`);

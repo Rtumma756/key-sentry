@@ -68,3 +68,34 @@ first ingest). Until then the advisory lock remains the only
 fork protection — sufficient for pilot, index is defence-in-depth.
 Promotion still needs independent-tester pass + separate approval;
 Stripe onboarding still the user's step; nobody contacted.
+
+## QA round 1 (NO SHIP @ 635856c) — fixes + runbook corrections
+Independent QA proved: counts alone do not prove a clean linear
+chain (cycle counterexample), NULL-prev invisible, duplicate
+event_hash passed, table interpolation had no runtime allowlist,
+tests were regex-only. Fixed in code: verdict now requires count
+reconciliation, distinct prev/event = chained, exactly one genesis,
+null bucket; runtime allowlist; executed verdict tests. Counts
+still do NOT prove adjacency or hash recomputation — "index-ready"
+means duplicate-prev absence only. Hosted genesis/null counts were
+not in the first diagnostic; re-check with new SQL before DDL.
+Preview DB = production DB is inferred from shared env targets
+(preview,production), not directly evidenced — confirm before DDL.
+
+Runbook corrections (mandatory):
+- Failed CONCURRENTLY build leaves an INVALID index; re-running
+  `IF NOT EXISTS` then silently skips and forks succeed. Verify
+  `pg_index.indisvalid AND indisunique` + predicate, not mere
+  presence in pg_indexes; drop invalid index and retry.
+- TOCTOU: production writers are pre-lock until this branch is
+  promoted. Re-run fork check immediately before DDL, ideally
+  after advisory-lock code is live.
+- audit_events: decide explicitly — non-concurrent unique index
+  inside first-creation (table empty, no lock concern) is the
+  recommended path; not yet implemented, needs its own slice.
+- Backfill runs every ensureVaultTables() and rewrites differing
+  rows (pre-existing); under the index a rewrite can collide and
+  brick vault routes. Recovery: drop index, investigate tamper vs
+  legacy, backfill, re-check, recreate. Legacy-tail genesis
+  fallback likewise fails closed under the index — same recovery.
+- Old diagnostic Preview deployment deletion + 404 verify owed.
