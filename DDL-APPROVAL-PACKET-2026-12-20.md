@@ -260,3 +260,45 @@ until Rakesh approves Option A/B and the fresh re-check passes.
    approval per prep doc.
 7. Stripe onboarding: Rakesh's own dashboard step; checkout
    stays honestly not-live until then. Nobody contacted.
+
+## Execution record — Option A run Dec 20, 2026 (~14:57Z)
+
+Approved by Rakesh Dec 20 9:44 a.m. EST. Executed same session:
+
+- Diagnostic Preview `key-sentry-febw85pn7-rtumma756.vercel.app`
+  (`dpl_5dzrJHNopAJTZ26i5GURFpWqku8X`, commit `8e228ba`, token
+  SHA-256 only in code, token destroyed after). Unauthenticated 401.
+- Fresh gate check 14:57:02Z + in-request re-gate 14:57:05Z:
+  identity db `neondb`, schema `public`, `vault_audit` regclass
+  present, `audit_events` regclass NULL, host/Neon-project
+  fingerprints present, direct (non-pooling) host matches pooled
+  family. Counts: total 3, chained 3, unchained 0, distinct_prev 3,
+  distinct_event 3, null_prev 0, null_event 0, empty_event 0,
+  genesis_rows 1, forks [], orphans 0, index catalog zero rows.
+  `verdictFor` indexReady true (duplicate-prev absence only).
+- Single DDL executed via token-gated execute mode on the direct
+  connection, immediately after the in-request clean gate:
+  `CREATE UNIQUE INDEX CONCURRENTLY vault_audit_prev_hash_uidx
+  ON vault_audit (prev_hash) WHERE prev_hash <> ''` — success.
+- `pg_index` verification (twice): exactly one row,
+  indisvalid/indisready/indisunique true, indnatts=indnkeyatts=1,
+  predicate `(prev_hash <> ''::text)`, index_columns `prev_hash`,
+  `indexVerificationOk` true. Claim: "index created and verified"
+  only — no duplicate-insert probe (own approval).
+- Diagnostic route removed (commit `73cf6f0`), Preview
+  `key-sentry-drldo8hh8-rtumma756.vercel.app`
+  (`dpl_h8turJ2KYUiRNFcMy1bAUSef557i`) READY, home 200,
+  `/api/chain-integrity` 404; production home 200, route 404.
+- Deployment deletion NOT done: the Vercel connector exposes no
+  delete/remove deployment operation. Old diagnostic
+  `dpl_HT3Qwj6iKA9a3iswwy29YCzzGpV2`
+  (key-sentry-ewutzji9n-rtumma756.vercel.app) and new diagnostic
+  `dpl_5dzrJHNopAJTZ26i5GURFpWqku8X`
+  (key-sentry-febw85pn7-rtumma756.vercel.app) still exist,
+  token-gated 401, tokens destroyed. Deletion remains owed via
+  Vercel dashboard/API access.
+- Regression: `npm test` exit 0 (196 ok), `npx tsc --noEmit` clean.
+- Remaining gates unchanged: lock-branch promotion (tester +
+  separate approval), audit_events first-creation slice, Stripe
+  onboarding (Rakesh), optional duplicate-insert probe approval,
+  diagnostic deployment deletions. Nobody contacted.
