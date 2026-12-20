@@ -8,7 +8,7 @@
 // No database? Every helper throws VaultNotConfigured and the routes
 // answer 503 with setup instructions instead of failing open.
 
-import { sql } from "@vercel/postgres";
+import { sql, type VercelPoolClient } from "@vercel/postgres";
 import { VaultNotConfigured } from "./vault-crypto";
 import {
   computeEventHash,
@@ -54,6 +54,42 @@ export function requireDbConfigured(): void {
     );
   }
 }
+
+/**
+ * Run `fn` inside a transaction holding a Postgres advisory lock, so
+ * hash-chain appends are serialized across concurrent serverless
+ * instances. Without this, two writers can both read the same last
+ * event_hash and insert rows with the same prev_hash — forking the
+ * chain. The lock is transaction-scoped (`pg_advisory_xact_lock`), so
+ * it is released on COMMIT/ROLLBACK even if the instance dies.
+ * One lock per transaction, so no lock-ordering deadlock is possible.
+ */
+export async function withChainLock<T>(
+  lockName: string,
+  fn: (client: VercelPoolClient) => Promise<T>,
+): Promise<T> {
+  const client = await sql.connect();
+  try {
+    await client.sql`BEGIN`;
+    await client.sql`SELECT pg_advisory_xact_lock(hashtext(${lockName}))`;
+    const result = await fn(client);
+    await client.sql`COMMIT`;
+    return result;
+  } catch (err) {
+    try {
+      await client.sql`ROLLBACK`;
+    } catch {
+      // Connection already gone; the transaction (and lock) die with it.
+    }
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+/** Advisory-lock names, one per hash chain. */
+export const VAULT_AUDIT_CHAIN_LOCK = "keysentry:vault_audit_chain";
+export const AUDIT_EVENTS_CHAIN_LOCK = "keysentry:audit_events_chain";
 
 export async function ensureVaultTables(): Promise<void> {
   requireDbConfigured();
@@ -199,24 +235,28 @@ export async function insertAudit(
   // Chain this entry onto the previous one. The hash covers the
   // entry's own fields plus prev_hash — the same scheme as the agent
   // audit trail (lib/audit-redact.ts). created_at is DB-generated so
-  // it is not part of the hashed event.
-  const { rows: lastRows } = await sql`
-    SELECT event_hash FROM vault_audit ORDER BY id DESC LIMIT 1`;
-  const prevHash =
-    lastRows.length > 0 && lastRows[0].event_hash
-      ? String(lastRows[0].event_hash)
-      : GENESIS_PREV_HASH;
-  const event = {
-    entry_id: entryId,
-    action,
-    actor,
-    detail,
-    prev_hash: prevHash,
-  } as AuditEvent;
-  const eventHash = computeEventHash(event, prevHash);
-  await sql`
-    INSERT INTO vault_audit (entry_id, action, actor, detail, prev_hash, event_hash)
-    VALUES (${entryId}, ${action}, ${actor}, ${detail}, ${prevHash}, ${eventHash})`;
+  // it is not part of the hashed event. The read-last-hash + insert
+  // runs under the chain advisory lock so concurrent writers cannot
+  // fork the chain (same prev_hash twice).
+  await withChainLock(VAULT_AUDIT_CHAIN_LOCK, async (client) => {
+    const { rows: lastRows } = await client.sql`
+      SELECT event_hash FROM vault_audit ORDER BY id DESC LIMIT 1`;
+    const prevHash =
+      lastRows.length > 0 && lastRows[0].event_hash
+        ? String(lastRows[0].event_hash)
+        : GENESIS_PREV_HASH;
+    const event = {
+      entry_id: entryId,
+      action,
+      actor,
+      detail,
+      prev_hash: prevHash,
+    } as AuditEvent;
+    const eventHash = computeEventHash(event, prevHash);
+    await client.sql`
+      INSERT INTO vault_audit (entry_id, action, actor, detail, prev_hash, event_hash)
+      VALUES (${entryId}, ${action}, ${actor}, ${detail}, ${prevHash}, ${eventHash})`;
+  });
 }
 
 /**
@@ -227,29 +267,33 @@ export async function insertAudit(
  * Runs inside ensureVaultTables, i.e. on first vault use after deploy.
  */
 async function backfillVaultAuditChain(): Promise<void> {
-  const { rows } = await sql`
-    SELECT id, entry_id, action, actor, detail, prev_hash, event_hash
-    FROM vault_audit ORDER BY id ASC`;
-  let prevHash = GENESIS_PREV_HASH;
-  for (const r of rows) {
-    const event = {
-      entry_id: r.entry_id ? String(r.entry_id) : null,
-      action: String(r.action),
-      actor: String(r.actor),
-      detail: String(r.detail ?? ""),
-      prev_hash: prevHash,
-    } as AuditEvent;
-    const eventHash = computeEventHash(event, prevHash);
-    if (
-      String(r.prev_hash ?? "") !== prevHash ||
-      String(r.event_hash ?? "") !== eventHash
-    ) {
-      await sql`
-        UPDATE vault_audit SET prev_hash = ${prevHash}, event_hash = ${eventHash}
-        WHERE id = ${Number(r.id)}`;
+  // Same chain lock as insertAudit: a backfill racing an insert could
+  // otherwise rewrite hashes underneath the new row.
+  await withChainLock(VAULT_AUDIT_CHAIN_LOCK, async (client) => {
+    const { rows } = await client.sql`
+      SELECT id, entry_id, action, actor, detail, prev_hash, event_hash
+      FROM vault_audit ORDER BY id ASC`;
+    let prevHash = GENESIS_PREV_HASH;
+    for (const r of rows) {
+      const event = {
+        entry_id: r.entry_id ? String(r.entry_id) : null,
+        action: String(r.action),
+        actor: String(r.actor),
+        detail: String(r.detail ?? ""),
+        prev_hash: prevHash,
+      } as AuditEvent;
+      const eventHash = computeEventHash(event, prevHash);
+      if (
+        String(r.prev_hash ?? "") !== prevHash ||
+        String(r.event_hash ?? "") !== eventHash
+      ) {
+        await client.sql`
+          UPDATE vault_audit SET prev_hash = ${prevHash}, event_hash = ${eventHash}
+          WHERE id = ${Number(r.id)}`;
+      }
+      prevHash = eventHash;
     }
-    prevHash = eventHash;
-  }
+  });
 }
 
 export async function listAudit(limit = 100): Promise<VaultAuditRow[]> {

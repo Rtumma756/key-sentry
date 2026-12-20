@@ -16,7 +16,11 @@
 
 import { sql } from "@vercel/postgres";
 import { VaultNotConfigured } from "./vault-crypto";
-import { requireDbConfigured } from "./vault-db";
+import {
+  AUDIT_EVENTS_CHAIN_LOCK,
+  requireDbConfigured,
+  withChainLock,
+} from "./vault-db";
 import {
   computeEventHash,
   GENESIS_PREV_HASH,
@@ -111,29 +115,39 @@ export async function insertAuditEvent(
   event: AuditEvent,
 ): Promise<AuditEventRow | null> {
   await ensureAuditTables();
-  const prevHash = await lastAuditEventHash();
-  const chained: AuditEvent = { ...event, prev_hash: prevHash };
-  delete chained["event_hash"];
-  const eventHash = computeEventHash(chained, prevHash);
-  chained["event_hash"] = eventHash;
-  const decision = (chained["decision"] ?? {}) as Record<string, unknown>;
-  const { rows } = await sql`
-    INSERT INTO audit_events
-      (event_id, event_json, event_type, agent_id, session_id,
-       correlation_id, decision_allow, outcome, event_hash, prev_hash)
-    VALUES (${String(chained["event_id"])}, ${JSON.stringify(chained)},
-            ${String(chained["event_type"] ?? "")},
-            ${String(chained["agent_id"] ?? "")},
-            ${String(chained["session_id"] ?? "")},
-            ${String(chained["correlation_id"] ?? "")},
-            ${decision["allow"] === true},
-            ${String(chained["outcome"] ?? "")},
-            ${eventHash}, ${prevHash})
-    ON CONFLICT (event_id) DO NOTHING
-    RETURNING id, event_id, event_json, event_type, agent_id, session_id,
-              correlation_id, decision_allow, outcome, event_hash,
-              prev_hash, created_at`;
-  return rows.length > 0 ? rowToAuditEvent(rows[0]) : null;
+  // Read-last-hash + insert under the chain advisory lock so concurrent
+  // ingest cannot fork the chain (two rows, same prev_hash). A duplicate
+  // event_id inserts nothing and does not advance the chain.
+  return withChainLock(AUDIT_EVENTS_CHAIN_LOCK, async (client) => {
+    const { rows: lastRows } = await client.sql`
+      SELECT event_hash FROM audit_events ORDER BY id DESC LIMIT 1`;
+    const prevHash =
+      lastRows.length > 0 && lastRows[0].event_hash
+        ? String(lastRows[0].event_hash)
+        : GENESIS_PREV_HASH;
+    const chained: AuditEvent = { ...event, prev_hash: prevHash };
+    delete chained["event_hash"];
+    const eventHash = computeEventHash(chained, prevHash);
+    chained["event_hash"] = eventHash;
+    const decision = (chained["decision"] ?? {}) as Record<string, unknown>;
+    const { rows } = await client.sql`
+      INSERT INTO audit_events
+        (event_id, event_json, event_type, agent_id, session_id,
+         correlation_id, decision_allow, outcome, event_hash, prev_hash)
+      VALUES (${String(chained["event_id"])}, ${JSON.stringify(chained)},
+              ${String(chained["event_type"] ?? "")},
+              ${String(chained["agent_id"] ?? "")},
+              ${String(chained["session_id"] ?? "")},
+              ${String(chained["correlation_id"] ?? "")},
+              ${decision["allow"] === true},
+              ${String(chained["outcome"] ?? "")},
+              ${eventHash}, ${prevHash})
+      ON CONFLICT (event_id) DO NOTHING
+      RETURNING id, event_id, event_json, event_type, agent_id, session_id,
+                correlation_id, decision_allow, outcome, event_hash,
+                prev_hash, created_at`;
+    return rows.length > 0 ? rowToAuditEvent(rows[0]) : null;
+  });
 }
 
 export interface AuditListFilters {

@@ -66,10 +66,19 @@ Last updated: Dec 5, 2026.
 4. **Append-only audit trail** of every store / reveal / rotate /
    remove — who/when/which finding, never the key.
    (`tests/audit.test.mjs`)
-5. **Known limit, not a bug to hide:** the audit chain needs a
-   serializing lock before production use (build completed Nov 21,
-   2026). Do not claim the audit chain is production-hardened until
-   that lock lands and is tested.
+5. **Chain appends are serialized (Dec 19, 2026).** Both chains
+   (vault audit + agent audit events) append under a
+   transaction-scoped Postgres advisory lock
+   (`pg_advisory_xact_lock`, distinct lock name per chain,
+   `lib/vault-db.ts` `withChainLock`), so concurrent writers cannot
+   fork the chain with duplicate `prev_hash`. Proven against a real
+   local Postgres 16 (20 concurrent writers: 20/20 distinct
+   `prev_hash` locked vs 5/20 unlocked) and pinned by
+   `tests/chain-lock.test.mjs` in `npm test`. Still owed before
+   claiming production-hardened: the same check against the hosted
+   database, plus a check that no pre-lock fork already exists in
+   hosted rows (a unique index on `prev_hash` is the follow-up once
+   that is verified clean).
 
 ## Scoring (never drop)
 
