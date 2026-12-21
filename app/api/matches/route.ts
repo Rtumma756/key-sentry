@@ -9,6 +9,7 @@
 // Only fingerprints are accepted/transmitted here, never raw keys.
 
 import { NextResponse } from "next/server";
+import { readJsonBodyCapped } from "@/lib/http-guard";
 import { VaultNotConfigured, verifyAdminPass } from "@/lib/vault-crypto";
 import { sendMatchAlert } from "@/lib/alerts";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -71,7 +72,9 @@ export async function POST(req: Request) {
   const limited = checkRateLimit(req, "mutate");
   if (limited) return limited;
   try {
-    const body = await req.json();
+    const parsedBody = await readJsonBodyCapped(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.body as Record<string, unknown> | null;
     const fingerprint = normalizeFingerprint(
       typeof body?.fingerprint === "string" ? body.fingerprint : "",
     );
@@ -124,8 +127,12 @@ export async function POST(req: Request) {
 }
 
 export async function PATCH(req: Request) {
+  const limited = checkRateLimit(req, "mutate");
+  if (limited) return limited;
   try {
-    const body = await req.json();
+    const parsedBody = await readJsonBodyCapped(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.body as Record<string, unknown> | null;
     const id = typeof body?.id === "number" ? body.id : NaN;
     const status = typeof body?.status === "string" ? body.status : "";
     const adminPass = typeof body?.adminPass === "string" ? body.adminPass : "";

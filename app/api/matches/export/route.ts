@@ -1,7 +1,7 @@
 // Export fingerprint matches.
 // GET /api/matches/export?format=csv|json (admin only)
-//   Passphrase via the `x-admin-pass` header (preferred) or the
-//   `adminPass` query param. Admin-gated like the vault list: the export
+//   Passphrase via the `x-admin-pass` header only (never the query
+//   string — URLs land in logs). Admin-gated: the export
 //   lists fingerprints (16-hex SHA-256 hashes, no raw keys), but it is
 //   still an admin operation.
 //   CSV columns: id, fingerprint, provider, repo, file, line,
@@ -10,6 +10,7 @@
 //   Filename: keysentry-matches-YYYYMMDD.csv|.json
 
 import { NextResponse } from "next/server";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { VaultNotConfigured, verifyAdminPass } from "@/lib/vault-crypto";
 import { listMatches, type FingerprintMatchRow } from "@/lib/fingerprints-db";
 
@@ -83,6 +84,8 @@ function toCsv(matches: FingerprintMatchRow[]): string {
 }
 
 export async function GET(req: Request) {
+  const limited = checkRateLimit(req, "read");
+  if (limited) return limited;
   try {
     const url = new URL(req.url);
     const format = (url.searchParams.get("format") ?? "csv").toLowerCase();
@@ -92,10 +95,8 @@ export async function GET(req: Request) {
         { status: 400 },
       );
     }
-    const adminPass =
-      req.headers.get("x-admin-pass") ??
-      url.searchParams.get("adminPass") ??
-      "";
+    // Header only — never the query string (URLs land in logs).
+    const adminPass = req.headers.get("x-admin-pass") ?? "";
     if (!verifyAdminPass(adminPass)) {
       return NextResponse.json(
         { error: "Wrong admin passphrase." },

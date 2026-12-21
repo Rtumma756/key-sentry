@@ -2016,3 +2016,7 @@ section{border-radius:20px;padding:24px}
 @media(max-width:560px){.app.landing{padding:14px 16px 32px}.landing .app-header{top:8px;padding:12px 14px}.landing .ks-premium-hero{padding:26px 20px;border-radius:24px}.landing .ks-premium-hero h1{font-size:2.15rem}.ks-hero-actions>*{flex:1;justify-content:center}.ks-trust-strip{grid-template-columns:1fr}.ks-mock-body{padding:16px}.ks-mock-stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.ks-mock-stats div{padding:9px}.ks-mock-stats span{font-size:.72rem}section{padding:18px}}
 .btn-primary:disabled{opacity:.72}
 @media(max-width:560px){.landing .app-header h1{font-size:26px}.landing .app-header a[href="/app"]{display:none}}
+
+/* Beta label (Dec 21, 2026 audit): honest maturity pill beside the
+   client-side badge on landing + scanner. Wraps with brand-row. */
+.beta-badge{font-size:12px;font-weight:700;color:var(--warn-text,#92400e);background:var(--warn-bg,#fef3c7);border:1px solid var(--warn-border,#f59e0b);border-radius:999px;padding:3px 10px;white-space:nowrap}

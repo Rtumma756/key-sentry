@@ -6,6 +6,7 @@
 // (<7d, 7-30d, >30d).
 
 import { NextResponse } from "next/server";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { VaultNotConfigured } from "@/lib/vault-crypto";
 import { getPosture } from "@/lib/fingerprints-db";
 
@@ -23,7 +24,9 @@ function notConfiguredResponse() {
   );
 }
 
-export async function GET() {
+export async function GET(req: Request) {
+  const limited = checkRateLimit(req, "read");
+  if (limited) return limited;
   try {
     const posture = await getPosture();
     return NextResponse.json(posture);

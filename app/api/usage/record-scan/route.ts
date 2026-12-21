@@ -15,6 +15,7 @@
 
 import { NextResponse } from "next/server";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { crossSiteResponse } from "@/lib/http-guard";
 import { getPlan } from "@/lib/plans";
 import { resolveWorkspacePlanId } from "@/lib/plan-enforcement";
 import { enforceDailyCap } from "@/lib/plan-enforcement";
@@ -28,6 +29,8 @@ import {
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
+  const crossSite = crossSiteResponse(req);
+  if (crossSite) return crossSite;
   const limited = checkRateLimit(req, "mutate");
   if (limited) return limited;
   const planId = await resolveWorkspacePlanId("default");

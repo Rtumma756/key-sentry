@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { crossSiteResponse } from "@/lib/http-guard";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 /**
  * POST /api/genie-live-token — mint a short-lived ephemeral token for
@@ -50,7 +52,11 @@ function isoIn(minutes: number): string {
   return new Date(Date.now() + minutes * 60 * 1000).toISOString();
 }
 
-export async function POST(): Promise<NextResponse> {
+export async function POST(req: Request): Promise<NextResponse> {
+  const crossSite = crossSiteResponse(req);
+  if (crossSite) return crossSite as NextResponse;
+  const limited = checkRateLimit(req, "mutate");
+  if (limited) return limited as NextResponse;
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     return NextResponse.json(
@@ -129,6 +135,8 @@ export async function POST(): Promise<NextResponse> {
 }
 
 /** Lightweight configured check — mints no token, calls no upstream. */
-export async function GET(): Promise<NextResponse> {
+export async function GET(req: Request): Promise<NextResponse> {
+  const limited = checkRateLimit(req, "read");
+  if (limited) return limited as NextResponse;
   return NextResponse.json({ configured: Boolean(process.env.GEMINI_API_KEY) });
 }

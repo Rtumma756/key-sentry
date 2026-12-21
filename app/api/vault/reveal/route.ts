@@ -7,6 +7,11 @@
 
 import { NextResponse } from "next/server";
 import {
+  readJsonBodyCapped,
+  VAULT_JSON_BODY_CAP_BYTES,
+} from "@/lib/http-guard";
+import { checkRateLimit } from "@/lib/rate-limit";
+import {
   decryptSecret,
   vaultSetupStatus,
   VaultNotConfigured,
@@ -17,7 +22,12 @@ import { getVaultEntrySealed, insertAudit } from "@/lib/vault-db";
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
+  const limited = checkRateLimit(req, "mutate");
+  if (limited) return limited;
   try {
+    const parsedBody = await readJsonBodyCapped(req, VAULT_JSON_BODY_CAP_BYTES);
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.body as Record<string, unknown> | null;
     const status = vaultSetupStatus();
     if (!status.configured) {
       return NextResponse.json(
@@ -25,7 +35,6 @@ export async function POST(req: Request) {
         { status: 503 },
       );
     }
-    const body = await req.json();
     const id = typeof body?.id === "string" ? body.id : "";
     const adminPass = typeof body?.adminPass === "string" ? body.adminPass : "";
     if (!id) {

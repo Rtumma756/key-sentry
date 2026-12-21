@@ -2549,6 +2549,7 @@ export default function Home() {
         <div className="brand-row">
           <h1>Scanner</h1>
           <span className="client-badge">100% client-side</span>
+          <span className="beta-badge" title="KeySentry is in beta: free to use, still being hardened">Beta</span>
         </div>
         <p className="tagline">
           Paste code, find leaked AI API keys, fix them.

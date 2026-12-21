@@ -14,6 +14,8 @@
 // where each paid tier has a working checkout button).
 
 import { NextResponse } from "next/server";
+import { readJsonBodyCapped } from "@/lib/http-guard";
+import { checkRateLimit } from "@/lib/rate-limit";
 import {
   billingNotConnectedResponse,
   buildCheckoutPayload,
@@ -29,7 +31,9 @@ export const dynamic = "force-dynamic";
 const STRIPE_CHECKOUT_SESSIONS_URL =
   "https://api.stripe.com/v1/checkout/sessions";
 
-export async function GET() {
+export async function GET(req: Request) {
+  const limited = checkRateLimit(req, "read");
+  if (limited) return limited;
   return NextResponse.json({
     documentation: "KeySentry billing checkout (stub — Stripe not connected).",
     tiers: getAllPlans().map((t) => ({
@@ -61,15 +65,11 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json(
-      { error: "Invalid JSON body — want { tier }." },
-      { status: 400 },
-    );
-  }
+  const limited = checkRateLimit(req, "mutate");
+  if (limited) return limited;
+  const parsedBody = await readJsonBodyCapped(req);
+  if (!parsedBody.ok) return parsedBody.response;
+  const body: unknown = parsedBody.body;
   const tier = typeof (body as { tier?: unknown })?.tier === "string"
     ? (body as { tier: string }).tier
     : "";

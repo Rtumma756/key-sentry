@@ -6,6 +6,7 @@
 // webhook (or a local dev override) — this route never sets a plan.
 
 import { NextResponse } from "next/server";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { VaultNotConfigured } from "@/lib/vault-crypto";
 import { isBillingConfigured } from "@/lib/billing";
 import { getPlan } from "@/lib/plans";
@@ -17,6 +18,8 @@ import {
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
+  const limited = checkRateLimit(req, "read");
+  if (limited) return limited;
   const workspaceId =
     new URL(req.url).searchParams.get("workspace") || "default";
   let row = defaultWorkspacePlan(workspaceId);

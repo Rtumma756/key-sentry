@@ -12,6 +12,7 @@
 // here; the signature is verified locally with node:crypto.
 
 import { NextResponse } from "next/server";
+import { readTextBodyCapped } from "@/lib/http-guard";
 import { VaultNotConfigured } from "@/lib/vault-crypto";
 import {
   billingNotConnectedResponse,
@@ -62,7 +63,9 @@ export async function POST(req: Request) {
   if (!isWebhookConfigured()) {
     return billingNotConnectedResponse();
   }
-  const rawBody = await req.text();
+  const capped = await readTextBodyCapped(req, 1024 * 1024);
+  if (!capped.ok) return capped.response;
+  const rawBody = capped.text;
   const signature = req.headers.get("stripe-signature") ?? "";
   const secret = process.env.STRIPE_WEBHOOK_SECRET ?? "";
   if (!verifyWebhookSignature(rawBody, signature, secret)) {

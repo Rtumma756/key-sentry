@@ -309,6 +309,7 @@ const client = new OpenAI({
         <div className="brand-row">
           <h1>KeySentry</h1>
           <span className="client-badge">100% client-side</span>
+          <span className="beta-badge" title="KeySentry is in beta: free to use, still being hardened">Beta</span>
           <span style={{ marginLeft: "auto", display: "flex", gap: "1rem", alignItems: "center" }}>
             <a href="/pricing">Pricing</a>
             <a href="/app">Open the scanner</a>

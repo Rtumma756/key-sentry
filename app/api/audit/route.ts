@@ -10,6 +10,7 @@
 // after redaction is rejected with 400 and stored nowhere.
 
 import { NextResponse } from "next/server";
+import { readJsonBodyCapped } from "@/lib/http-guard";
 import { VaultNotConfigured, verifyAdminPass } from "@/lib/vault-crypto";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { restrictAuditTimeline } from "@/lib/plans";
@@ -48,12 +49,11 @@ function errorResponse(err: unknown) {
 }
 
 /** Admin passphrase from the x-admin-pass header, else the adminPass
- * query param (GET) / body field (POST). */
+ * body field (POST). Never the query string: URLs land in logs and
+ * browser history (Dec 21, 2026 audit fix). */
 function adminPassFrom(req: Request, body?: Record<string, unknown>): string {
   const header = req.headers.get("x-admin-pass");
   if (header) return header;
-  const query = new URL(req.url).searchParams.get("adminPass");
-  if (query) return query;
   if (body && typeof body["adminPass"] === "string") {
     return body["adminPass"] as string;
   }
@@ -105,7 +105,9 @@ export async function POST(req: Request) {
   const limited = checkRateLimit(req, "mutate");
   if (limited) return limited;
   try {
-    const body = (await req.json()) as Record<string, unknown>;
+    const parsedBody = await readJsonBodyCapped(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = (parsedBody.body ?? {}) as Record<string, unknown>;
     if (!verifyAdminPass(adminPassFrom(req, body))) {
       return NextResponse.json(
         { error: "Wrong admin passphrase." },

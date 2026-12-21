@@ -7,6 +7,11 @@
 // not trusted to label them.
 
 import { NextResponse } from "next/server";
+import {
+  readJsonBodyCapped,
+  VAULT_JSON_BODY_CAP_BYTES,
+} from "@/lib/http-guard";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { randomUUID } from "node:crypto";
 import { maskKey } from "@/lib/detectors";
 import {
@@ -42,7 +47,9 @@ function errorResponse(err: unknown) {
   );
 }
 
-export async function GET() {
+export async function GET(req: Request) {
+  const limited = checkRateLimit(req, "read");
+  if (limited) return limited;
   try {
     const status = vaultSetupStatus();
     if (!status.configured) return notConfiguredResponse();
@@ -54,10 +61,14 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const limited = checkRateLimit(req, "mutate");
+  if (limited) return limited;
   try {
+    const parsedBody = await readJsonBodyCapped(req, VAULT_JSON_BODY_CAP_BYTES);
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.body as Record<string, unknown> | null;
     const status = vaultSetupStatus();
     if (!status.configured) return notConfiguredResponse();
-    const body = await req.json();
     const value = typeof body?.value === "string" ? body.value : "";
     const provider = typeof body?.provider === "string" ? body.provider : "";
     if (!value || !provider) {

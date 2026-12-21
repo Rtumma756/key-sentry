@@ -1,7 +1,49 @@
 import type { NextConfig } from "next";
 
+// Security headers (Dec 21, 2026 audit fix). CSP notes:
+// - script/style 'unsafe-inline': Next hydration + the inline theme-init
+//   script and inline style attributes; no nonce infrastructure yet.
+//   Everything else is locked to self.
+// - connect-src: the optional client-side public GitHub repo scan
+//   (api.github.com + raw.githubusercontent.com) and Genie Talk's
+//   Gemini Live socket (generativelanguage.googleapis.com, https+wss).
+// - media-src blob:/data: Genie TTS audio playback; microphone stays
+//   same-origin only via Permissions-Policy (Genie Talk needs it).
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://generativelanguage.googleapis.com wss://generativelanguage.googleapis.com",
+  "media-src 'self' blob: data:",
+  "worker-src 'self' blob:",
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "object-src 'none'",
+].join("; ");
+
+const SECURITY_HEADERS = [
+  { key: "Content-Security-Policy", value: CONTENT_SECURITY_POLICY },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  {
+    key: "Permissions-Policy",
+    value: "camera=(), geolocation=(), payment=(), microphone=(self)",
+  },
+  {
+    key: "Strict-Transport-Security",
+    value: "max-age=63072000; includeSubDomains",
+  },
+];
+
 const nextConfig: NextConfig = {
-  // No special config needed for the prototype.
+  poweredByHeader: false,
+  async headers() {
+    return [{ source: "/:path*", headers: SECURITY_HEADERS }];
+  },
 };
 
 export default nextConfig;

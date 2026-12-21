@@ -11,11 +11,8 @@ import { runAllDetections } from "@/lib/audit-detections";
 export const dynamic = "force-dynamic";
 
 function adminPassFrom(req: Request): string {
-  return (
-    req.headers.get("x-admin-pass") ??
-    new URL(req.url).searchParams.get("adminPass") ??
-    ""
-  );
+  // Header only — never the query string (URLs land in logs/history).
+  return req.headers.get("x-admin-pass") ?? "";
 }
 
 export async function GET(req: Request) {

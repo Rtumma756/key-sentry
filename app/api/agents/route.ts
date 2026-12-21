@@ -15,6 +15,7 @@
 //                    A cap hit answers 429 with the upgrade prompt.
 
 import { NextResponse } from "next/server";
+import { readJsonBodyCapped } from "@/lib/http-guard";
 import { VaultNotConfigured } from "@/lib/vault-crypto";
 import { checkRateLimit } from "@/lib/rate-limit";
 import {
@@ -75,7 +76,9 @@ export async function POST(req: Request) {
   const limited = checkRateLimit(req, "mutate");
   if (limited) return limited;
   try {
-    const body = await req.json();
+    const parsedBody = await readJsonBodyCapped(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.body as Record<string, unknown> | null;
     const name = typeof body?.name === "string" ? body.name : "";
     const type = typeof body?.type === "string" ? body.type : "";
     const configPath =

@@ -24,11 +24,8 @@ export const dynamic = "force-dynamic";
 const FORMATS = ["soc2", "iso27001", "eu-ai-act", "siem"] as const;
 
 function adminPassFrom(req: Request): string {
-  return (
-    req.headers.get("x-admin-pass") ??
-    new URL(req.url).searchParams.get("adminPass") ??
-    ""
-  );
+  // Header only — never the query string (URLs land in logs/history).
+  return req.headers.get("x-admin-pass") ?? "";
 }
 
 export async function GET(req: Request) {

@@ -22,6 +22,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { NextResponse } from "next/server";
+import { readJsonBodyCapped } from "@/lib/http-guard";
 import { sql } from "@vercel/postgres";
 import { VaultNotConfigured } from "@/lib/vault-crypto";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -140,9 +141,9 @@ export async function POST(req: Request) {
   const limited = checkRateLimit(req, "mutate");
   if (limited) return limited;
   try {
-    const body = (await req.json().catch(() => null)) as {
-      repoUrl?: unknown;
-    } | null;
+    const parsedBody = await readJsonBodyCapped(req);
+    if (!parsedBody.ok) return parsedBody.response;
+    const body = parsedBody.body as { repoUrl?: unknown } | null;
     const repoUrl = typeof body?.repoUrl === "string" ? body.repoUrl : "";
     const parsed = parseVibeRepoUrl(repoUrl);
     if (!parsed) {

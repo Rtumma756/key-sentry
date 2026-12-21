@@ -13,6 +13,7 @@
 // sweep-run time.
 
 import { NextResponse } from "next/server";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { VaultNotConfigured } from "@/lib/vault-crypto";
 import { listFingerprints, listMatches } from "@/lib/fingerprints-db";
 import { featureAllowed, upgradePrompt } from "@/lib/plans";
@@ -25,7 +26,9 @@ import {
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: Request) {
+  const limited = checkRateLimit(req, "read");
+  if (limited) return limited;
   try {
     const planId = await resolveWorkspacePlanId("default");
     const autoMonitoring = featureAllowed(planId, "fingerprint_monitoring");
