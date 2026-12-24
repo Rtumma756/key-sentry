@@ -1,15 +1,21 @@
-// Stripe webhook stub.
+// Stripe webhook.
 // POST /api/billing/webhook — Stripe posts subscription events here.
 //   * No STRIPE_WEBHOOK_SECRET: 503 billing_not_connected.
 //   * Bad signature: 400 invalid_signature (nothing is applied).
-//   * checkout.session.completed: upserts workspace_plans from the
-//     session metadata { tier, workspace_id }.
-//   * customer.subscription.updated: upserts workspace_plans, tier from
-//     the subscription metadata, else from the Price ID.
+//   * checkout.session.completed / customer.subscription.updated:
+//     upsert workspace_plans for the per-customer workspace in the
+//     metadata. Events naming the shared "default" workspace (or no
+//     workspace) are rejected — a paid plan is never applied to a
+//     workspace everyone shares.
+//   * customer.subscription.deleted (cancel via portal or Stripe):
+//     downgrade that workspace to Free / canceled.
+//   * invoice.payment_failed (dunning): mark past_due, keep the tier
+//     until Stripe cancels the subscription.
 //   * Any other event type: 200 { received: true, ignored: true }.
-// Plan changes come ONLY via this webhook (or a local dev override) —
-// no route sets a plan directly. No network calls to Stripe are made
-// here; the signature is verified locally with node:crypto.
+// Plan changes come ONLY via this webhook — no route sets a plan
+// directly. No network calls to Stripe are made here; the signature
+// is verified locally with node:crypto. Resolution logic is the pure
+// resolveWebhookPlanChange in lib/billing.ts (unit-tested).
 
 import { NextResponse } from "next/server";
 import { readTextBodyCapped } from "@/lib/http-guard";
@@ -17,11 +23,15 @@ import { VaultNotConfigured } from "@/lib/vault-crypto";
 import {
   billingNotConnectedResponse,
   isWebhookConfigured,
-  tierForPriceId,
+  resolveWebhookPlanChange,
   verifyWebhookSignature,
 } from "@/lib/billing";
 import { getPlanId, type PlanId } from "@/lib/plans";
-import { upsertWorkspacePlan } from "@/lib/billing-db";
+import {
+  getWorkspacePlan,
+  getWorkspacePlanByStripeCustomerId,
+  upsertWorkspacePlan,
+} from "@/lib/billing-db";
 
 export const dynamic = "force-dynamic";
 
@@ -29,35 +39,6 @@ type StripeEvent = {
   type?: string;
   data?: { object?: Record<string, unknown> };
 };
-
-function eventWorkspaceId(obj: Record<string, unknown>): string {
-  const meta = obj.metadata as Record<string, unknown> | undefined;
-  const workspaceId = meta?.workspace_id;
-  return typeof workspaceId === "string" && workspaceId
-    ? workspaceId
-    : "default";
-}
-
-function eventTier(obj: Record<string, unknown>): PlanId | null {
-  const meta = obj.metadata as Record<string, unknown> | undefined;
-  if (typeof meta?.tier === "string") {
-    return getPlanId(meta.tier) as PlanId;
-  }
-  // customer.subscription.updated: find the tier from the first item's
-  // Price ID (env-configured STRIPE_PRICE_*).
-  const items = obj.items as
-    | { data?: { price?: { id?: string } }[] }
-    | undefined;
-  const priceId = items?.data?.[0]?.price?.id;
-  if (typeof priceId === "string") {
-    return tierForPriceId(priceId);
-  }
-  return null;
-}
-
-function eventCustomerId(obj: Record<string, unknown>): string | null {
-  return typeof obj.customer === "string" ? obj.customer : null;
-}
 
 export async function POST(req: Request) {
   if (!isWebhookConfigured()) {
@@ -83,37 +64,69 @@ export async function POST(req: Request) {
       { status: 400 },
     );
   }
-  const type = event.type ?? "";
-  if (
-    type !== "checkout.session.completed" &&
-    type !== "customer.subscription.updated"
-  ) {
-    return NextResponse.json({ received: true, ignored: true });
+
+  const change = resolveWebhookPlanChange(event);
+  if (change.action === "ignore") {
+    return NextResponse.json({
+      received: true,
+      ignored: true,
+      reason: change.reason,
+    });
   }
-  const obj = event.data?.object ?? {};
-  const tier = eventTier(obj);
-  if (tier === null) {
-    return NextResponse.json(
-      { error: "Could not determine the tier from this event." },
-      { status: 400 },
-    );
+  if (change.action === "invalid") {
+    return NextResponse.json({ error: change.reason }, { status: 400 });
   }
-  const workspaceId = eventWorkspaceId(obj);
-  const status =
-    type === "checkout.session.completed"
-      ? "active"
-      : typeof obj.status === "string"
-        ? obj.status
-        : "active";
+
   try {
+    // Cancel/dunning events may carry no workspace metadata; resolve
+    // the workspace from the Stripe customer bound at checkout.
+    let workspaceId = change.workspaceId;
+    let existingPlan: string | null = null;
+    if (!workspaceId && change.stripeCustomerId) {
+      const bound = await getWorkspacePlanByStripeCustomerId(
+        change.stripeCustomerId,
+      );
+      if (!bound) {
+        return NextResponse.json({
+          received: true,
+          ignored: true,
+          reason:
+            "No workspace is bound to this Stripe customer; nothing " +
+            "to update.",
+        });
+      }
+      workspaceId = bound.workspaceId;
+      existingPlan = bound.plan;
+    }
+    if (!workspaceId) {
+      return NextResponse.json(
+        { error: "Could not determine the workspace for this event." },
+        { status: 400 },
+      );
+    }
+
+    let tier: PlanId;
+    if (change.action === "past_due") {
+      // Keep the current tier while dunning runs; Stripe's eventual
+      // subscription.deleted is what downgrades to Free.
+      if (existingPlan === null) {
+        existingPlan =
+          (await getWorkspacePlan(workspaceId))?.plan ?? "free";
+      }
+      tier = getPlanId(existingPlan);
+    } else {
+      tier = getPlanId(change.tier);
+    }
+
     const row = await upsertWorkspacePlan(
       workspaceId,
       tier,
-      eventCustomerId(obj),
-      status,
+      change.stripeCustomerId,
+      change.status,
     );
     return NextResponse.json({
       received: true,
+      action: change.action,
       workspace: row.workspaceId,
       plan: row.plan,
       status: row.status,

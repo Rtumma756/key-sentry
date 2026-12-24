@@ -263,7 +263,7 @@ const client = new OpenAI({
           <p style={{ margin: "1rem 0 0 0" }}>
             <a href="/pricing">See full plans &amp; pricing →</a>
           </p>
-          <SlideDisclaimer line="Prices in Canadian dollars. Cancel anytime.">
+          <SlideDisclaimer line="Currency (CAD vs USD) to be confirmed before paid checkout opens. Cancel anytime once live.">
             Applicable tax is calculated automatically at checkout.
           </SlideDisclaimer>
         </div>

@@ -87,3 +87,18 @@ export async function upsertWorkspacePlan(
     RETURNING workspace_id, plan, stripe_customer_id, status, updated_at`;
   return rowToWorkspacePlan(rows[0]);
 }
+
+/** Plan row bound to a Stripe customer, or null. Used by the portal
+ * route and by cancel/dunning webhooks that carry no workspace
+ * metadata. Existing column only — no migration. */
+export async function getWorkspacePlanByStripeCustomerId(
+  stripeCustomerId: string,
+): Promise<WorkspacePlanRow | null> {
+  await ensureWorkspacePlanTables();
+  const { rows } = await sql`
+    SELECT workspace_id, plan, stripe_customer_id, status, updated_at
+    FROM workspace_plans
+    WHERE stripe_customer_id = ${stripeCustomerId}
+    LIMIT 1`;
+  return rows.length > 0 ? rowToWorkspacePlan(rows[0]) : null;
+}

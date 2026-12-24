@@ -133,6 +133,7 @@ await check("vault, genie, billing and read routes are rate-limited", () => {
     "app/api/genie-tts/route.ts",
     "app/api/billing/checkout/route.ts",
     "app/api/billing/plan/route.ts",
+    "app/api/billing/portal/route.ts",
     "app/api/matches/assign/route.ts",
     "app/api/matches/export/route.ts",
     "app/api/posture/route.ts",
@@ -152,6 +153,11 @@ await check("honest labels: Beta pill, client-side, Stripe not onboarded", () =>
   const pricing = src("app/pricing/page.tsx");
   assert.ok(pricing.includes("finish Stripe onboarding"));
   assert.ok(pricing.includes("No payment can be taken"));
+  assert.ok(pricing.includes("Currency decision still owed"));
+  assert.ok(pricing.includes("keysentry-workspace-id"));
+  const terms = src("app/terms/page.tsx");
+  assert.ok(terms.includes("Beta draft, not legal advice"));
+  assert.ok(terms.includes("Currency is not decided yet"));
 });
 
 console.log(`\nsecurity-audit: ${passed} checks passed`);

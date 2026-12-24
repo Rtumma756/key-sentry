@@ -2238,7 +2238,18 @@ export default function Home() {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch("/api/billing/plan");
+        let workspace = "";
+        try {
+          workspace =
+            window.localStorage.getItem("keysentry-workspace-id") ?? "";
+        } catch {
+          workspace = "";
+        }
+        const res = await fetch(
+          /^ws_[A-Za-z0-9_-]{16,80}$/.test(workspace)
+            ? `/api/billing/plan?workspace=${encodeURIComponent(workspace)}`
+            : "/api/billing/plan",
+        );
         if (!res.ok) return;
         const data = await res.json();
         if (!cancelled && typeof data.plan === "string") {

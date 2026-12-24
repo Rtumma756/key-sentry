@@ -5,7 +5,10 @@
 // from docs/commercial/plans.json), so the prices and features here
 // always match the CLI and the API docs.
 //
-// Upgrade buttons POST { tier } to /api/billing/checkout. On a live
+// Upgrade buttons POST { tier, workspace_id } to
+// /api/billing/checkout, where workspace_id is this browser's
+// per-customer identity (ws_<uuid> in localStorage) so a paid plan
+// binds to the buyer, never to a shared workspace. On a live
 // session the browser is sent to Stripe Checkout; on any failure the
 // page shows a plain-language message — never raw JSON. Free shows as
 // the current plan with no checkout button; Enterprise is custom
@@ -27,6 +30,26 @@ import {
   buildComparisonRows,
   freeForeverLine,
 } from "@/lib/plan-comparison";
+
+/** This browser's per-customer workspace identity. Created once,
+ * kept in localStorage, sent with checkout/portal so billing binds
+ * to this customer — never the shared "default" workspace. This is
+ * a capability id, not a sign-in; real accounts are still required
+ * before public live charging. */
+const WORKSPACE_ID_STORAGE_KEY = "keysentry-workspace-id";
+function customerWorkspaceId(): string {
+  try {
+    const existing = window.localStorage.getItem(WORKSPACE_ID_STORAGE_KEY);
+    if (existing && /^ws_[A-Za-z0-9_-]{16,80}$/.test(existing)) {
+      return existing;
+    }
+    const fresh = `ws_${window.crypto.randomUUID()}`;
+    window.localStorage.setItem(WORKSPACE_ID_STORAGE_KEY, fresh);
+    return fresh;
+  } catch {
+    return `ws_${window.crypto.randomUUID()}`;
+  }
+}
 
 /** Individual: solo use. Team: shared use. (Starter sits in Team —
  * it is the entry team tier even though its seat count is 1.) */
@@ -302,7 +325,10 @@ export default function PricingPage() {
       const res = await fetch("/api/billing/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tier: tierId }),
+        body: JSON.stringify({
+          tier: tierId,
+          workspace_id: customerWorkspaceId(),
+        }),
       });
       const data: unknown = await res.json().catch(() => null);
       const url = (data as { session?: { url?: unknown } } | null)?.session
@@ -317,6 +343,12 @@ export default function PricingPage() {
           "Checkout is in dry-run mode, so no payment page was created. " +
             "Live checkout needs to be enabled first — no charge was made.",
         );
+      } else if (
+        (data as { error?: unknown } | null)?.error ===
+          "identity_required" &&
+        typeof (data as { message?: unknown }).message === "string"
+      ) {
+        setError((data as { message: string }).message);
       } else {
         setError(friendlyCheckoutError(res.status, data));
       }
@@ -350,8 +382,12 @@ export default function PricingPage() {
           fingerprints, or team seats.
         </p>
         <p style={{ margin: 0, color: "var(--muted)", fontSize: "0.9rem" }}>
-          Prices are in Canadian dollars; applicable tax is calculated
-          automatically at checkout.
+          Currency decision still owed: plan data records USD while
+          earlier copy said Canadian dollars, so no currency is
+          promised here yet. The owner must decide CAD vs USD before
+          live checkout; applicable tax would be calculated
+          automatically at checkout. See the{" "}
+          <a href="/terms">draft terms &amp; refund page</a>.
         </p>
       </header>
       <p

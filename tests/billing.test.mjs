@@ -15,17 +15,22 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import {
   BILLING_SETUP_INSTRUCTIONS,
+  billingCurrencyConfig,
   billingNotConnectedResponse,
   BillingNotConfigured,
   buildCheckoutPayload,
+  buildPortalPayload,
   checkoutPayloadToFormBody,
   friendlyCheckoutError,
   isBillingConfigured,
   isBillingLive,
+  isCustomerWorkspaceId,
   isWebhookConfigured,
+  portalPayloadToFormBody,
   priceIdForTier,
   pricePlaceholder,
   requireBillingConfigured,
+  resolveWebhookPlanChange,
   tierForPriceId,
   verifyWebhookSignature,
 } from "../lib/billing.ts";
@@ -53,6 +58,7 @@ const ENV_KEYS = [
   "STRIPE_PRICE_BUSINESS",
   "KEYSENTRY_APP_URL",
   "KEYSENTRY_BILLING_LIVE",
+  "KEYSENTRY_BILLING_CURRENCY",
 ];
 const savedEnv = Object.fromEntries(
   ENV_KEYS.map((k) => [k, process.env[k]]),
@@ -94,13 +100,16 @@ await check("checkout payload builder: correct Stripe fields per tier", () => {
     ["team", "price_test_team"],
     ["business", "price_test_business"],
   ]) {
-    const payload = buildCheckoutPayload(tier, { workspaceId: "ws-1" });
+    const payload = buildCheckoutPayload(tier, { workspaceId: "ws_123e4567-e89b-12d3-a456-426614174000" });
     assert.equal(payload.mode, "subscription");
     assert.equal(payload.line_items.length, 1);
     assert.equal(payload.line_items[0].price, priceId);
     assert.equal(payload.line_items[0].quantity, 1);
     assert.equal(payload.metadata.tier, tier);
-    assert.equal(payload.metadata.workspace_id, "ws-1");
+    assert.equal(payload.metadata.workspace_id, "ws_123e4567-e89b-12d3-a456-426614174000");
+    assert.equal(payload.client_reference_id, "ws_123e4567-e89b-12d3-a456-426614174000");
+    assert.equal(payload.subscription_data.metadata.workspace_id, "ws_123e4567-e89b-12d3-a456-426614174000");
+    assert.equal(payload.subscription_data.metadata.tier, tier);
     assert.match(payload.success_url, /^https:\/\/example\.test\//);
     assert.match(payload.cancel_url, /^https:\/\/example\.test\//);
     // Automatic tax: Stripe Tax calculates tax from the buyer's
@@ -114,13 +123,18 @@ await check("checkout payload builder: correct Stripe fields per tier", () => {
     assert.equal(form.get("line_items[0][price]"), priceId);
     assert.equal(form.get("line_items[0][quantity]"), "1");
     assert.equal(form.get("metadata[tier]"), tier);
+    assert.equal(form.get("client_reference_id"), payload.client_reference_id);
+    assert.equal(
+      form.get("subscription_data[metadata][workspace_id]"),
+      payload.metadata.workspace_id,
+    );
   }
   restoreEnv();
 });
 
 await check("checkout payload uses placeholders when prices unset", () => {
   clearBillingEnv();
-  const payload = buildCheckoutPayload("starter");
+  const payload = buildCheckoutPayload("starter", { workspaceId: "ws_123e4567-e89b-12d3-a456-426614174000" });
   assert.equal(
     payload.line_items[0].price,
     pricePlaceholder("starter"),
@@ -138,7 +152,7 @@ await check("new checkout tiers have price placeholders", () => {
       tier,
     );
     assert.equal(
-      buildCheckoutPayload(tier).line_items[0].price,
+      buildCheckoutPayload(tier, { workspaceId: "ws_123e4567-e89b-12d3-a456-426614174000" }).line_items[0].price,
       `price_${tier}_placeholder`,
       tier,
     );
@@ -147,9 +161,10 @@ await check("new checkout tiers have price placeholders", () => {
 });
 
 await check("checkout payload rejects free, enterprise, unknown tiers", () => {
-  assert.throws(() => buildCheckoutPayload("free"), /nothing to buy/);
-  assert.throws(() => buildCheckoutPayload("enterprise"), /custom pricing/);
-  assert.throws(() => buildCheckoutPayload("bogus"), /Unknown tier/);
+  const ws = { workspaceId: "ws_123e4567-e89b-12d3-a456-426614174000" };
+  assert.throws(() => buildCheckoutPayload("free", ws), /nothing to buy/);
+  assert.throws(() => buildCheckoutPayload("enterprise", ws), /custom pricing/);
+  assert.throws(() => buildCheckoutPayload("bogus", ws), /Unknown tier/);
 });
 
 await check("tierForPriceId maps env prices back to tiers", () => {
@@ -268,6 +283,127 @@ await check("friendlyCheckoutError: plain language, never raw JSON", () => {
     /Couldn't reach the checkout service/,
   );
 });
+
+await check("identity: shared/default/guessable workspace cannot check out", () => {
+  assert.equal(isCustomerWorkspaceId("ws_123e4567-e89b-12d3-a456-426614174000"), true);
+  for (const bad of ["default", "", "acme", "ws_short", undefined, null, 42]) {
+    assert.equal(isCustomerWorkspaceId(bad), false, String(bad));
+    assert.throws(
+      () => buildCheckoutPayload("starter", { workspaceId: bad }),
+      /workspace identity/,
+      String(bad),
+    );
+  }
+  assert.throws(() => buildCheckoutPayload("starter"), /workspace identity/);
+  assert.throws(
+    () =>
+      buildCheckoutPayload("starter", {
+        workspaceId: "ws_123e4567-e89b-12d3-a456-426614174000",
+        customerEmail: "not-an-email",
+      }),
+    /email/,
+  );
+  const withEmail = buildCheckoutPayload("starter", {
+    workspaceId: "ws_123e4567-e89b-12d3-a456-426614174000",
+    customerEmail: "Buyer@Example.com",
+  });
+  assert.equal(withEmail.customer_email, "buyer@example.com");
+  assert.equal(
+    checkoutPayloadToFormBody(withEmail).get("customer_email"),
+    "buyer@example.com",
+  );
+});
+
+await check("currency: mismatch surfaced, existing default kept, decision owed", () => {
+  clearBillingEnv();
+  const cfg = billingCurrencyConfig();
+  assert.equal(cfg.plans_currency, "USD"); // plans.json default kept
+  assert.equal(cfg.display_claim_currency, "CAD");
+  assert.equal(cfg.configured_currency, null);
+  assert.equal(cfg.mismatch, true);
+  assert.equal(cfg.decision_owed, true);
+  assert.match(cfg.note, /decision owed/i);
+  process.env.KEYSENTRY_BILLING_CURRENCY = "CAD";
+  const cad = billingCurrencyConfig();
+  assert.equal(cad.configured_currency, "CAD");
+  assert.equal(cad.decision_owed, true); // still disagrees with plans.json
+  process.env.KEYSENTRY_BILLING_CURRENCY = "bogus";
+  assert.equal(billingCurrencyConfig().configured_currency, null);
+  restoreEnv();
+});
+
+await check("portal payload: bound customer + return url, rejects unbound", () => {
+  process.env.KEYSENTRY_APP_URL = "https://example.test";
+  const payload = buildPortalPayload({ stripeCustomerId: "cus_abc123" });
+  assert.equal(payload.customer, "cus_abc123");
+  assert.equal(payload.return_url, "https://example.test/pricing");
+  const form = portalPayloadToFormBody(payload);
+  assert.equal(form.get("customer"), "cus_abc123");
+  assert.equal(form.get("return_url"), "https://example.test/pricing");
+  assert.throws(
+    () => buildPortalPayload({ stripeCustomerId: "default" }),
+    /No Stripe customer/,
+  );
+  restoreEnv();
+});
+
+await check("webhook resolution: paid plan never lands on shared workspace", () => {
+  const ws = "ws_123e4567-e89b-12d3-a456-426614174000";
+  const ok = resolveWebhookPlanChange({
+    type: "checkout.session.completed",
+    data: { object: { customer: "cus_1", metadata: { tier: "team", workspace_id: ws } } },
+  });
+  assert.deepEqual(ok, {
+    action: "upsert", workspaceId: ws, tier: "team",
+    status: "active", stripeCustomerId: "cus_1",
+  });
+  for (const meta of [{ tier: "team", workspace_id: "default" }, { tier: "team" }, undefined]) {
+    const bad = resolveWebhookPlanChange({
+      type: "checkout.session.completed",
+      data: { object: { customer: "cus_1", metadata: meta } },
+    });
+    assert.equal(bad.action, "invalid");
+    assert.match(bad.reason, /shared/);
+  }
+});
+
+await check("webhook resolution: cancel downgrades, failure marks past_due", () => {
+  const ws = "ws_123e4567-e89b-12d3-a456-426614174000";
+  assert.deepEqual(
+    resolveWebhookPlanChange({
+      type: "customer.subscription.deleted",
+      data: { object: { customer: "cus_1", metadata: { tier: "team", workspace_id: ws } } },
+    }),
+    { action: "downgrade", workspaceId: ws, tier: "free", status: "canceled",
+       stripeCustomerId: "cus_1", needsCustomerLookup: false },
+  );
+  // No metadata: resolve by Stripe customer lookup in the route.
+  const byCustomer = resolveWebhookPlanChange({
+    type: "customer.subscription.deleted",
+    data: { object: { customer: "cus_1" } },
+  });
+  assert.equal(byCustomer.action, "downgrade");
+  assert.equal(byCustomer.needsCustomerLookup, true);
+  const terminal = resolveWebhookPlanChange({
+    type: "customer.subscription.updated",
+    data: { object: { customer: "cus_1", status: "canceled",
+      metadata: { tier: "team", workspace_id: ws } } },
+  });
+  assert.equal(terminal.action, "downgrade");
+  assert.equal(terminal.tier, "free");
+  const failed = resolveWebhookPlanChange({
+    type: "invoice.payment_failed",
+    data: { object: { customer: "cus_1" } },
+  });
+  assert.equal(failed.action, "past_due");
+  assert.equal(failed.tier, null);
+  assert.equal(failed.needsCustomerLookup, true);
+  assert.equal(
+    resolveWebhookPlanChange({ type: "charge.refunded", data: { object: {} } }).action,
+    "ignore",
+  );
+});
+
 
 restoreEnv();
 console.log(`\nbilling: ${passed} checks passed`);

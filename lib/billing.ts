@@ -15,8 +15,20 @@
 //                          Price IDs (price_...) per paid tier
 //   KEYSENTRY_APP_URL      public app URL for success/cancel redirects
 //   KEYSENTRY_BILLING_LIVE=1  actually call api.stripe.com (default off)
+//   KEYSENTRY_BILLING_CURRENCY  CAD or USD once the owner decides
+//                          (unset = decision still owed; live checkout
+//                          refuses to run while currencies disagree)
+//
+// Identity (Dec 24, 2026 Preview fix): there is still no sign-in, so
+// checkout is bound to an unguessable per-browser workspace id
+// (ws_<uuid>, generated and kept in localStorage by /pricing). The
+// shared "default" workspace can never check out, and the webhook
+// never applies a paid plan to it. This is a capability id, NOT real
+// authentication — real sign-in is still required before public
+// live charging (see STRIPE-ONBOARDING-READINESS-2026-12-24.md).
 
 import { createHmac, timingSafeEqual } from "node:crypto";
+import plansData from "./plans.json" with { type: "json" };
 
 /** Paid tiers that have a checkout. Free has nothing to buy;
  * Enterprise is custom pricing (out of scope for this stub). */
@@ -69,6 +81,69 @@ export function appBaseUrl(): string {
   return (
     process.env.KEYSENTRY_APP_URL || "https://key-sentry-inky.vercel.app"
   ).replace(/\/$/, "");
+}
+
+/** Per-customer workspace identity: ws_ + a UUID (or other long
+ * unguessable token). Short/guessable ids and the shared "default"
+ * workspace are rejected so a purchase can never land on a workspace
+ * everyone shares. */
+const CUSTOMER_WORKSPACE_RE = /^ws_[A-Za-z0-9_-]{16,80}$/;
+
+export function isCustomerWorkspaceId(value: unknown): value is string {
+  return typeof value === "string" && CUSTOMER_WORKSPACE_RE.test(value);
+}
+
+export const IDENTITY_REQUIRED_MESSAGE =
+  "Checkout needs your own workspace identity first, so a paid plan " +
+  "is bound to you and not to a shared workspace. Reload the pricing " +
+  "page (it creates one in this browser) and try again — no charge " +
+  "was made. Note: this browser identity is not a sign-in yet; real " +
+  "accounts are still required before public live charging.";
+
+export interface BillingCurrencyConfig {
+  /** Currency recorded in lib/plans.json (existing default, kept). */
+  plans_currency: string;
+  /** Currency the pricing copy historically claimed. */
+  display_claim_currency: string;
+  /** Owner's decision via KEYSENTRY_BILLING_CURRENCY, or null. */
+  configured_currency: string | null;
+  mismatch: boolean;
+  decision_owed: boolean;
+  note: string;
+}
+
+/** Surface the USD/CAD mismatch instead of silently deciding it.
+ * plans.json says USD, pricing copy said CAD, and the currency of
+ * the Stripe Prices is unverified. Until the owner sets
+ * KEYSENTRY_BILLING_CURRENCY and plans/display/Stripe Prices all
+ * agree, decision_owed stays true and live checkout refuses to run. */
+export function billingCurrencyConfig(): BillingCurrencyConfig {
+  const plansCurrency = String(
+    (plansData as { currency?: unknown }).currency ?? "USD",
+  ).toUpperCase();
+  const displayClaim = "CAD";
+  const raw = (process.env.KEYSENTRY_BILLING_CURRENCY ?? "")
+    .trim()
+    .toUpperCase();
+  const configured = raw === "CAD" || raw === "USD" ? raw : null;
+  const mismatch =
+    plansCurrency !== displayClaim ||
+    (configured !== null && configured !== plansCurrency);
+  const decisionOwed = configured === null || mismatch;
+  return {
+    plans_currency: plansCurrency,
+    display_claim_currency: displayClaim,
+    configured_currency: configured,
+    mismatch,
+    decision_owed: decisionOwed,
+    note: decisionOwed
+      ? `Currency decision owed by the owner: plan data says ${plansCurrency}, ` +
+        `pricing copy said ${displayClaim}, Stripe Price currency is ` +
+        "unverified. Existing default kept; no currency was chosen here. " +
+        "Set KEYSENTRY_BILLING_CURRENCY and align plans.json, pricing " +
+        "copy and Stripe Prices before live checkout."
+      : `Currency aligned at ${configured}.`,
+  };
 }
 
 /** Typed error raised when billing is not configured. Routes answer
@@ -183,6 +258,14 @@ export interface CheckoutPayload {
   success_url: string;
   cancel_url: string;
   metadata: { tier: CheckoutTier; workspace_id: string };
+  /** Stripe echoes this back on the session; bound to the buyer. */
+  client_reference_id: string;
+  /** Carried onto the subscription so later updated/deleted events
+   * still know which workspace they belong to. */
+  subscription_data: {
+    metadata: { tier: CheckoutTier; workspace_id: string };
+  };
+  customer_email?: string;
   allow_promotion_codes: boolean;
   /** Stripe Tax: tax is calculated automatically from the buyer's
    * location at checkout (prices are tax-exclusive). Requires Stripe
@@ -198,7 +281,7 @@ export interface CheckoutPayload {
  */
 export function buildCheckoutPayload(
   tier: string,
-  opts: { workspaceId?: string } = {},
+  opts: { workspaceId?: string; customerEmail?: string } = {},
 ): CheckoutPayload {
   if (tier === "free") {
     throw new Error("The Free plan ($0) has no checkout — nothing to buy.");
@@ -212,16 +295,26 @@ export function buildCheckoutPayload(
     throw new Error(`Unknown tier for checkout: ${tier}`);
   }
   const checkoutTier = tier as CheckoutTier;
+  if (!isCustomerWorkspaceId(opts.workspaceId)) {
+    throw new Error(IDENTITY_REQUIRED_MESSAGE);
+  }
+  const workspaceId = opts.workspaceId;
+  const email = opts.customerEmail?.trim().toLowerCase();
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new Error("That email address doesn't look valid — no charge was made.");
+  }
   const base = appBaseUrl();
   return {
     mode: "subscription",
     line_items: [{ price: priceIdForTier(checkoutTier), quantity: 1 }],
     success_url: `${base}/billing/success?session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${base}/billing/cancelled`,
-    metadata: {
-      tier: checkoutTier,
-      workspace_id: opts.workspaceId ?? "default",
+    metadata: { tier: checkoutTier, workspace_id: workspaceId },
+    client_reference_id: workspaceId,
+    subscription_data: {
+      metadata: { tier: checkoutTier, workspace_id: workspaceId },
     },
+    ...(email ? { customer_email: email } : {}),
     allow_promotion_codes: true,
     automatic_tax: { enabled: true },
   };
@@ -240,6 +333,18 @@ export function checkoutPayloadToFormBody(
   body.set("cancel_url", payload.cancel_url);
   body.set("metadata[tier]", payload.metadata.tier);
   body.set("metadata[workspace_id]", payload.metadata.workspace_id);
+  body.set("client_reference_id", payload.client_reference_id);
+  body.set(
+    "subscription_data[metadata][tier]",
+    payload.subscription_data.metadata.tier,
+  );
+  body.set(
+    "subscription_data[metadata][workspace_id]",
+    payload.subscription_data.metadata.workspace_id,
+  );
+  if (payload.customer_email) {
+    body.set("customer_email", payload.customer_email);
+  }
   body.set("allow_promotion_codes", "true");
   body.set("automatic_tax[enabled]", "true");
   return body;
@@ -313,4 +418,183 @@ export function verifyWebhookSignature(
     if (a.length === b.length && timingSafeEqual(a, b)) return true;
   }
   return false;
+}
+
+// --- Customer portal / cancel scaffold ------------------------------
+// POST /api/billing/portal creates a Stripe Billing Portal session
+// (self-serve cancel / payment-method update) for the Stripe
+// customer bound to a workspace. Same gate as checkout: not
+// configured -> 503, configured but not live -> dry-run payload,
+// only KEYSENTRY_BILLING_LIVE=1 calls Stripe. Nothing here cancels
+// anything by itself; the customer acts inside Stripe's portal and
+// the resulting subscription.deleted webhook downgrades the plan.
+
+export interface PortalPayload {
+  customer: string;
+  return_url: string;
+}
+
+export function buildPortalPayload(opts: {
+  stripeCustomerId: string;
+  returnUrl?: string;
+}): PortalPayload {
+  if (!/^cus_[A-Za-z0-9_-]+$/.test(opts.stripeCustomerId)) {
+    throw new Error(
+      "No Stripe customer is bound to this workspace yet, so there " +
+        "is no billing portal to open. Nothing was changed.",
+    );
+  }
+  return {
+    customer: opts.stripeCustomerId,
+    return_url: opts.returnUrl ?? `${appBaseUrl()}/pricing`,
+  };
+}
+
+export function portalPayloadToFormBody(
+  payload: PortalPayload,
+): URLSearchParams {
+  const body = new URLSearchParams();
+  body.set("customer", payload.customer);
+  body.set("return_url", payload.return_url);
+  return body;
+}
+
+// --- Webhook plan-change resolution (pure, unit-tested) -------------
+
+export type WebhookPlanChange =
+  | {
+      action: "upsert";
+      workspaceId: string;
+      tier: string;
+      status: string;
+      stripeCustomerId: string | null;
+    }
+  | {
+      action: "downgrade";
+      workspaceId: string | null;
+      tier: "free";
+      status: string;
+      stripeCustomerId: string | null;
+      needsCustomerLookup: boolean;
+    }
+  | {
+      action: "past_due";
+      workspaceId: string | null;
+      tier: null;
+      status: "past_due";
+      stripeCustomerId: string | null;
+      needsCustomerLookup: boolean;
+    }
+  | { action: "ignore"; reason: string }
+  | { action: "invalid"; reason: string };
+
+const TERMINAL_SUBSCRIPTION_STATUSES = new Set([
+  "canceled",
+  "unpaid",
+  "incomplete_expired",
+]);
+
+/**
+ * Decide what a verified Stripe event means for workspace_plans.
+ * A paid plan is NEVER applied to the shared "default" workspace:
+ * events without a valid per-customer workspace id are invalid
+ * (or, for cancel/dunning where Stripe may omit metadata, resolved
+ * by Stripe customer id lookup in the route).
+ */
+export function resolveWebhookPlanChange(event: {
+  type?: string;
+  data?: { object?: Record<string, unknown> };
+}): WebhookPlanChange {
+  const type = event.type ?? "";
+  const obj = event.data?.object ?? {};
+  const meta = obj.metadata as Record<string, unknown> | undefined;
+  const workspaceId = isCustomerWorkspaceId(meta?.workspace_id)
+    ? meta.workspace_id
+    : null;
+  const stripeCustomerId =
+    typeof obj.customer === "string" ? obj.customer : null;
+  const metaTier = typeof meta?.tier === "string" ? meta.tier : null;
+
+  if (type === "checkout.session.completed") {
+    if (!workspaceId) {
+      return {
+        action: "invalid",
+        reason:
+          "checkout.session.completed without a per-customer " +
+          "workspace_id; refusing to apply a paid plan to a shared " +
+          "workspace.",
+      };
+    }
+    if (!metaTier) return { action: "invalid", reason: "No tier in session metadata." };
+    return {
+      action: "upsert",
+      workspaceId,
+      tier: metaTier,
+      status: "active",
+      stripeCustomerId,
+    };
+  }
+
+  if (type === "customer.subscription.updated") {
+    const status = typeof obj.status === "string" ? obj.status : "active";
+    if (TERMINAL_SUBSCRIPTION_STATUSES.has(status)) {
+      return {
+        action: "downgrade",
+        workspaceId,
+        tier: "free",
+        status,
+        stripeCustomerId,
+        needsCustomerLookup: workspaceId === null,
+      };
+    }
+    if (!workspaceId) {
+      return {
+        action: "invalid",
+        reason:
+          "customer.subscription.updated without a per-customer " +
+          "workspace_id; refusing to apply a paid plan to a shared " +
+          "workspace.",
+      };
+    }
+    let tier = metaTier;
+    if (!tier) {
+      const items = obj.items as
+        | { data?: { price?: { id?: string } }[] }
+        | undefined;
+      const priceId = items?.data?.[0]?.price?.id;
+      tier = typeof priceId === "string" ? tierForPriceId(priceId) : null;
+    }
+    if (!tier) return { action: "invalid", reason: "Could not determine the tier from this event." };
+    return { action: "upsert", workspaceId, tier, status, stripeCustomerId };
+  }
+
+  if (type === "customer.subscription.deleted") {
+    if (!workspaceId && !stripeCustomerId) {
+      return { action: "invalid", reason: "Subscription deleted with no workspace or customer to downgrade." };
+    }
+    return {
+      action: "downgrade",
+      workspaceId,
+      tier: "free",
+      status: "canceled",
+      stripeCustomerId,
+      needsCustomerLookup: workspaceId === null,
+    };
+  }
+
+  if (type === "invoice.payment_failed") {
+    if (!workspaceId && !stripeCustomerId) {
+      return { action: "ignore", reason: "Payment failed with no workspace or customer to mark past_due." };
+    }
+    return {
+      action: "past_due",
+      workspaceId,
+      tier: null,
+      status: "past_due",
+      stripeCustomerId,
+      needsCustomerLookup: workspaceId === null,
+    };
+  }
+
+  return { action: "ignore", reason: `Unhandled event type: ${type || "(none)"}` };
 }
