@@ -134,6 +134,7 @@ await check("vault, genie, billing and read routes are rate-limited", () => {
     "app/api/billing/checkout/route.ts",
     "app/api/billing/plan/route.ts",
     "app/api/billing/portal/route.ts",
+    "app/api/billing/session/route.ts",
     "app/api/matches/assign/route.ts",
     "app/api/matches/export/route.ts",
     "app/api/posture/route.ts",

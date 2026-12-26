@@ -124,6 +124,16 @@ Last updated: Dec 5, 2026.
 3. **DB ingest is unverified** (build completed Nov 21, 2026). Do not
    claim the database-backed counters are proven until they are
    verified against a live database.
+4. **Plan/checkout/portal are scoped to a signed workspace-session
+   cookie (Dec 26, 2026, Preview).** The workspace id is issued
+   server-side into a signed HttpOnly cookie
+   (`POST /api/billing/session`, `lib/workspace-session.ts`); a
+   workspace named by the caller in query/body is never trusted —
+   no/tampered/expired cookie answers 401, a mismatched workspace
+   answers 403. The cookie is not a sign-in account; real accounts
+   and a dedicated `KEYSENTRY_WORKSPACE_SESSION_SECRET` are still
+   required before public live charging.
+   (`tests/workspace-session.test.mjs`)
 
 ## Genie (never drop)
 

@@ -94,9 +94,10 @@ export default function TermsPage() {
             at rest.
           </li>
           <li>
-            Billing identity today is a per-browser workspace id, not
-            a sign-in account. Real accounts and a final privacy
-            policy are still required before public live charging.
+            Billing identity today is a signed per-browser workspace
+            session cookie, not a sign-in account. Real accounts and
+            a final privacy policy are still required before public
+            live charging.
           </li>
         </ul>
         <p style={{ color: "var(--muted)" }}>

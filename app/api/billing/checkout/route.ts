@@ -1,9 +1,12 @@
 // Billing checkout.
-// POST /api/billing/checkout { tier, workspace_id, customer_email? }
-//   -> a Stripe Checkout Session bound to that per-customer workspace
-//   (ws_<uuid>). Missing/shared ("default") identity -> 400
-//   identity_required, no charge: a paid plan must never land on a
-//   workspace everyone shares.
+// POST /api/billing/checkout { tier, customer_email? } with the
+// signed HttpOnly workspace-session cookie (POST
+// /api/billing/session issues it) -> a Stripe Checkout Session bound
+// to the cookie's per-customer workspace. The workspace is derived
+// from the cookie ONLY: no/tampered cookie -> 401, a body
+// workspace_id that disagrees with the cookie -> 403, no charge
+// either way — a paid plan must never land on a workspace everyone
+// shares, or on someone else's workspace.
 //   * Stripe NOT connected (no STRIPE_SECRET_KEY): 503
 //     billing_not_connected with setup instructions — the free layer is
 //     unaffected, never a dead end.
@@ -26,11 +29,10 @@ import {
   buildCheckoutPayload,
   CHECKOUT_TIERS,
   checkoutPayloadToFormBody,
-  IDENTITY_REQUIRED_MESSAGE,
   isBillingConfigured,
   isBillingLive,
-  isCustomerWorkspaceId,
 } from "@/lib/billing";
+import { authorizeWorkspaceRequest } from "@/lib/workspace-session";
 import { getAllPlans } from "@/lib/plans";
 
 export const dynamic = "force-dynamic";
@@ -54,8 +56,9 @@ export async function GET(req: Request) {
     })),
     checkout_tiers: [...CHECKOUT_TIERS],
     how_it_works: [
-      "POST /api/billing/checkout with { tier, workspace_id } — tier is maker, starter, premium, team, premium_plus, or business; workspace_id is your per-customer ws_<uuid> identity (the pricing page creates one in your browser). The shared 'default' workspace cannot check out.",
-      "Cancel / payment method: POST /api/billing/portal with { workspace_id } (same gate). Terms/refund draft: /terms.",
+      "POST /api/billing/session first (the pricing page does this): the server issues your per-customer ws_<uuid> workspace into a signed HttpOnly cookie. A workspace id you supply yourself is never adopted.",
+      "POST /api/billing/checkout with { tier } — tier is maker, starter, premium, team, premium_plus, or business. The workspace comes from the session cookie only; no cookie answers 401 and a mismatched workspace_id answers 403. The shared 'default' workspace cannot check out.",
+      "Cancel / payment method: POST /api/billing/portal (same session gate). Terms/refund draft: /terms.",
       "Without STRIPE_SECRET_KEY the route answers 503 billing_not_connected and the free layer keeps working.",
       "With the key set but KEYSENTRY_BILLING_LIVE unset, it returns a dry-run of the exact Stripe payload.",
       "With KEYSENTRY_BILLING_LIVE=1 it creates a real Stripe Checkout Session.",
@@ -73,14 +76,15 @@ export async function GET(req: Request) {
       "KEYSENTRY_APP_URL",
       "KEYSENTRY_BILLING_LIVE",
       "KEYSENTRY_BILLING_CURRENCY",
+      "KEYSENTRY_WORKSPACE_SESSION_SECRET",
     ],
     billing_connected: isBillingConfigured(),
     billing_live: isBillingLive(),
     currency: billingCurrencyConfig(),
     identity:
-      "Per-customer ws_<uuid> workspace id required; not a sign-in " +
-      "yet — real accounts are still required before public live " +
-      "charging.",
+      "Signed HttpOnly workspace-session cookie required (POST " +
+      "/api/billing/session); not a sign-in yet — real accounts " +
+      "are still required before public live charging.",
   });
 }
 
@@ -96,22 +100,19 @@ export async function POST(req: Request) {
     workspaceId?: unknown;
     customer_email?: unknown;
   };
-  const tier = typeof fields?.tier === "string" ? fields.tier : "";
-  if (!tier) {
-    return NextResponse.json(
-      { error: "Missing tier — want { tier: 'maker' | 'starter' | 'premium' | 'team' | 'premium_plus' | 'business', workspace_id: 'ws_<uuid>' }." },
-      { status: 400 },
-    );
-  }
-  const workspaceId =
+  const claimedWorkspaceId =
     typeof fields?.workspace_id === "string"
       ? fields.workspace_id
       : typeof fields?.workspaceId === "string"
         ? fields.workspaceId
-        : "";
-  if (!isCustomerWorkspaceId(workspaceId)) {
+        : null;
+  const auth = authorizeWorkspaceRequest(req, claimedWorkspaceId);
+  if (!auth.ok) return auth.response;
+  const workspaceId = auth.workspaceId;
+  const tier = typeof fields?.tier === "string" ? fields.tier : "";
+  if (!tier) {
     return NextResponse.json(
-      { error: "identity_required", message: IDENTITY_REQUIRED_MESSAGE },
+      { error: "Missing tier — want { tier: 'maker' | 'starter' | 'premium' | 'team' | 'premium_plus' | 'business' } with your workspace-session cookie." },
       { status: 400 },
     );
   }

@@ -5,10 +5,12 @@
 // from docs/commercial/plans.json), so the prices and features here
 // always match the CLI and the API docs.
 //
-// Upgrade buttons POST { tier, workspace_id } to
-// /api/billing/checkout, where workspace_id is this browser's
-// per-customer identity (ws_<uuid> in localStorage) so a paid plan
-// binds to the buyer, never to a shared workspace. On a live
+// Upgrade buttons first POST /api/billing/session (the server
+// issues this browser's per-customer workspace into a signed
+// HttpOnly cookie), then POST { tier } to /api/billing/checkout,
+// which derives the workspace from that cookie only — so a paid
+// plan binds to the buyer, never to a shared workspace, and naming
+// someone else's workspace id reads/changes nothing. On a live
 // session the browser is sent to Stripe Checkout; on any failure the
 // page shows a plain-language message — never raw JSON. Free shows as
 // the current plan with no checkout button; Enterprise is custom
@@ -31,23 +33,34 @@ import {
   freeForeverLine,
 } from "@/lib/plan-comparison";
 
-/** This browser's per-customer workspace identity. Created once,
- * kept in localStorage, sent with checkout/portal so billing binds
- * to this customer — never the shared "default" workspace. This is
- * a capability id, not a sign-in; real accounts are still required
- * before public live charging. */
+/** This browser's per-customer workspace identity. Issued by the
+ * server into a signed HttpOnly cookie (POST /api/billing/session)
+ * — the browser never invents or claims a workspace id, and
+ * plan/checkout/portal derive the workspace from the cookie only.
+ * The returned id is mirrored to localStorage purely as a label;
+ * the cookie is the identity. This is not a sign-in; real accounts
+ * are still required before public live charging. */
 const WORKSPACE_ID_STORAGE_KEY = "keysentry-workspace-id";
-function customerWorkspaceId(): string {
+async function ensureWorkspaceSession(): Promise<string | null> {
   try {
-    const existing = window.localStorage.getItem(WORKSPACE_ID_STORAGE_KEY);
-    if (existing && /^ws_[A-Za-z0-9_-]{16,80}$/.test(existing)) {
-      return existing;
+    const res = await fetch("/api/billing/session", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    if (!res.ok) return null;
+    const data: unknown = await res.json().catch(() => null);
+    const workspaceId = (data as { workspace_id?: unknown } | null)
+      ?.workspace_id;
+    if (typeof workspaceId !== "string") return null;
+    try {
+      window.localStorage.setItem(WORKSPACE_ID_STORAGE_KEY, workspaceId);
+    } catch {
+      // Label only — the HttpOnly cookie carries the identity.
     }
-    const fresh = `ws_${window.crypto.randomUUID()}`;
-    window.localStorage.setItem(WORKSPACE_ID_STORAGE_KEY, fresh);
-    return fresh;
+    return workspaceId;
   } catch {
-    return `ws_${window.crypto.randomUUID()}`;
+    return null;
   }
 }
 
@@ -298,19 +311,23 @@ export default function PricingPage() {
   const { pushToast } = useToast();
 
   // The current workspace plan (Free when unknown) highlights the
-  // matching card. Failure to load it leaves the Free default.
+  // matching card. The workspace session is started/refreshed
+  // first, then the plan is read from the session cookie only.
+  // Failure to load it leaves the Free default.
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch("/api/usage/counters");
+        const workspaceId = await ensureWorkspaceSession();
+        if (!workspaceId) return;
+        const res = await fetch("/api/billing/plan");
         if (!res.ok) return;
         const data = await res.json();
         if (!cancelled && typeof data.plan === "string") {
           setCurrentPlan(getPlanId(data.plan));
         }
       } catch {
-        // Counters unavailable: Free stays highlighted.
+        // Plan unavailable: Free stays highlighted.
       }
     })();
     return () => {
@@ -322,13 +339,18 @@ export default function PricingPage() {
     setError("");
     setBusyTier(tierId);
     try {
+      const workspaceId = await ensureWorkspaceSession();
+      if (!workspaceId) {
+        setError(
+          "Couldn't start your workspace session, so checkout " +
+            "didn't start — no charge was made. Please try again.",
+        );
+        return;
+      }
       const res = await fetch("/api/billing/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          tier: tierId,
-          workspace_id: customerWorkspaceId(),
-        }),
+        body: JSON.stringify({ tier: tierId }),
       });
       const data: unknown = await res.json().catch(() => null);
       const url = (data as { session?: { url?: unknown } } | null)?.session
@@ -345,7 +367,7 @@ export default function PricingPage() {
         );
       } else if (
         (data as { error?: unknown } | null)?.error ===
-          "identity_required" &&
+          "workspace_session_required" &&
         typeof (data as { message?: unknown }).message === "string"
       ) {
         setError((data as { message: string }).message);

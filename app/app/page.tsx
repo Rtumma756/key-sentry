@@ -2238,22 +2238,19 @@ export default function Home() {
     let cancelled = false;
     (async () => {
       try {
-        let workspace = "";
-        try {
-          workspace =
-            window.localStorage.getItem("keysentry-workspace-id") ?? "";
-        } catch {
-          workspace = "";
-        }
-        const res = await fetch(
-          /^ws_[A-Za-z0-9_-]{16,80}$/.test(workspace)
-            ? `/api/billing/plan?workspace=${encodeURIComponent(workspace)}`
-            : "/api/billing/plan",
-        );
-        if (!res.ok) return;
-        const data = await res.json();
-        if (!cancelled && typeof data.plan === "string") {
-          setWorkspacePlan(data.plan);
+        // The plan is scoped to the signed workspace-session cookie
+        // (issued on /pricing) — no workspace id is ever named in
+        // the query string. 401 means no session yet: anonymous
+        // Free, so the upgrade banner shows. The dashboard never
+        // mints a session itself.
+        const res = await fetch("/api/billing/plan");
+        if (res.status === 401) {
+          if (!cancelled) setWorkspacePlan("free");
+        } else if (res.ok) {
+          const data = await res.json();
+          if (!cancelled && typeof data.plan === "string") {
+            setWorkspacePlan(data.plan);
+          }
         }
       } catch {
         // Billing unconfigured or unreachable: no banner, no error.

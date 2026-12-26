@@ -19,11 +19,15 @@
 //                          (unset = decision still owed; live checkout
 //                          refuses to run while currencies disagree)
 //
-// Identity (Dec 24, 2026 Preview fix): there is still no sign-in, so
-// checkout is bound to an unguessable per-browser workspace id
-// (ws_<uuid>, generated and kept in localStorage by /pricing). The
-// shared "default" workspace can never check out, and the webhook
-// never applies a paid plan to it. This is a capability id, NOT real
+// Identity (Dec 24, 2026 Preview fix; Dec 26 plan-read scoping):
+// there is still no sign-in, so checkout/plan/portal are bound to a
+// per-customer workspace id (ws_<uuid>) issued SERVER-side into a
+// signed HttpOnly cookie by POST /api/billing/session (see
+// lib/workspace-session.ts). Routes derive the workspace from that
+// cookie only — a workspace id named by the caller is never trusted
+// (401 without the cookie, 403 when it disagrees with the cookie).
+// The shared "default" workspace can never check out, and the
+// webhook never applies a paid plan to it. The cookie is NOT real
 // authentication — real sign-in is still required before public
 // live charging (see STRIPE-ONBOARDING-READINESS-2026-12-24.md).
 
@@ -96,9 +100,10 @@ export function isCustomerWorkspaceId(value: unknown): value is string {
 export const IDENTITY_REQUIRED_MESSAGE =
   "Checkout needs your own workspace identity first, so a paid plan " +
   "is bound to you and not to a shared workspace. Reload the pricing " +
-  "page (it creates one in this browser) and try again — no charge " +
-  "was made. Note: this browser identity is not a sign-in yet; real " +
-  "accounts are still required before public live charging.";
+  "page (it starts a signed workspace session in this browser) and " +
+  "try again — no charge was made. Note: this browser session is " +
+  "not a sign-in yet; real accounts are still required before " +
+  "public live charging.";
 
 export interface BillingCurrencyConfig {
   /** Currency recorded in lib/plans.json (existing default, kept). */
