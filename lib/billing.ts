@@ -14,7 +14,15 @@
 //   STRIPE_PRICE_TEAM / STRIPE_PRICE_PREMIUM_PLUS / STRIPE_PRICE_BUSINESS
 //                          Price IDs (price_...) per paid tier
 //   KEYSENTRY_APP_URL      public app URL for success/cancel redirects
-//   KEYSENTRY_BILLING_LIVE=1  actually call api.stripe.com (default off)
+//   KEYSENTRY_BILLING_LIVE=1  request live mode (default off). Live
+//                          mode additionally requires the dedicated
+//                          KEYSENTRY_WORKSPACE_SESSION_SECRET (>= 32
+//                          chars): with the flag set but that secret
+//                          missing/too short, checkout/portal fail
+//                          closed (503) and Stripe is never called —
+//                          a fallback-derived session cookie is
+//                          enough for Preview/dry-run, never for a
+//                          real charge. Dry-run is unchanged.
 //   KEYSENTRY_BILLING_CURRENCY  CAD or USD once the owner decides
 //                          (unset = decision still owed; live checkout
 //                          refuses to run while currencies disagree)
@@ -77,8 +85,60 @@ export function isWebhookConfigured(): boolean {
   return Boolean(process.env.STRIPE_WEBHOOK_SECRET);
 }
 
-export function isBillingLive(): boolean {
+/** True only when the dedicated workspace-session secret is set
+ * and long enough (>= 32 chars). Same check as
+ * hasDedicatedWorkspaceSessionSecret in lib/workspace-session.ts,
+ * duplicated here (like the workspace-id shape above) so this
+ * module stays importable by plain-node tests; kept in sync by
+ * tests/workspace-session.test.mjs. Reveals nothing about the
+ * secret's value. */
+export function hasDedicatedWorkspaceSessionSecret(): boolean {
+  const dedicated =
+    process.env.KEYSENTRY_WORKSPACE_SESSION_SECRET?.trim();
+  return Boolean(dedicated && dedicated.length >= 32);
+}
+
+/** The operator asked for live mode (flag only). This alone never
+ * authorizes a Stripe call — see isBillingLive. */
+export function isBillingLiveRequested(): boolean {
   return process.env.KEYSENTRY_BILLING_LIVE === "1";
+}
+
+/** Effective live mode: the flag is set AND the dedicated
+ * workspace-session secret is present (>= 32 chars). Without the
+ * dedicated secret the session cookie is signed with a key derived
+ * from an unrelated fallback secret; that is fine for Preview and
+ * dry-run, but a real charge/portal session must be bound to an
+ * identity protected by its own secret. Fail-closed: any doubt
+ * reads as not live, and the routes answer the explicit 503 from
+ * liveBillingBlockedResponse instead of silently dry-running. */
+export function isBillingLive(): boolean {
+  return isBillingLiveRequested() && hasDedicatedWorkspaceSessionSecret();
+}
+
+/** The fail-closed answer when live mode was requested but the
+ * dedicated session secret is missing/too short, or null when live
+ * mode was not requested (dry-run proceeds exactly as before) or
+ * the gate passes. Routes return this before any Stripe call. */
+export function liveBillingBlockedResponse(): Response | null {
+  if (!isBillingLiveRequested() || hasDedicatedWorkspaceSessionSecret()) {
+    return null;
+  }
+  return new Response(
+    JSON.stringify({
+      error: "dedicated_workspace_session_secret_required",
+      message:
+        "Live billing is blocked: KEYSENTRY_BILLING_LIVE=1 also " +
+        "requires the dedicated KEYSENTRY_WORKSPACE_SESSION_SECRET " +
+        "(32+ characters) so the workspace identity a charge is " +
+        "bound to is signed with its own secret, not a fallback. " +
+        "Set it in Vercel → Settings → Environment Variables, then " +
+        "redeploy. No charge was made and nothing was changed; " +
+        "the free layer is unaffected.",
+      free_layer_unaffected: true,
+    }),
+    { status: 503, headers: { "Content-Type": "application/json" } },
+  );
 }
 
 export function appBaseUrl(): string {

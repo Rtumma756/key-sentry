@@ -29,8 +29,11 @@ import {
   buildCheckoutPayload,
   CHECKOUT_TIERS,
   checkoutPayloadToFormBody,
+  hasDedicatedWorkspaceSessionSecret,
   isBillingConfigured,
   isBillingLive,
+  isBillingLiveRequested,
+  liveBillingBlockedResponse,
 } from "@/lib/billing";
 import { authorizeWorkspaceRequest } from "@/lib/workspace-session";
 import { getAllPlans } from "@/lib/plans";
@@ -61,7 +64,7 @@ export async function GET(req: Request) {
       "Cancel / payment method: POST /api/billing/portal (same session gate). Terms/refund draft: /terms.",
       "Without STRIPE_SECRET_KEY the route answers 503 billing_not_connected and the free layer keeps working.",
       "With the key set but KEYSENTRY_BILLING_LIVE unset, it returns a dry-run of the exact Stripe payload.",
-      "With KEYSENTRY_BILLING_LIVE=1 it creates a real Stripe Checkout Session.",
+      "With KEYSENTRY_BILLING_LIVE=1 AND the dedicated KEYSENTRY_WORKSPACE_SESSION_SECRET (32+ chars) it creates a real Stripe Checkout Session; the flag without that secret fails closed (503 dedicated_workspace_session_secret_required) and Stripe is never called.",
       "A completed checkout is applied by the Stripe webhook (POST /api/billing/webhook) — no route sets a plan directly.",
     ],
     env_vars: [
@@ -80,6 +83,9 @@ export async function GET(req: Request) {
     ],
     billing_connected: isBillingConfigured(),
     billing_live: isBillingLive(),
+    billing_live_requested: isBillingLiveRequested(),
+    dedicated_workspace_session_secret_configured:
+      hasDedicatedWorkspaceSessionSecret(),
     currency: billingCurrencyConfig(),
     identity:
       "Signed HttpOnly workspace-session cookie required (POST " +
@@ -134,6 +140,11 @@ export async function POST(req: Request) {
   if (!isBillingConfigured()) {
     return billingNotConnectedResponse();
   }
+  // Live requested without the dedicated session secret: fail
+  // closed (503) before any Stripe call. Dry-run (flag unset) is
+  // unchanged — liveBillingBlockedResponse is null then.
+  const liveBlocked = liveBillingBlockedResponse();
+  if (liveBlocked) return liveBlocked;
   if (!isBillingLive()) {
     // Dry-run (default): return the exact payload, call nothing.
     return NextResponse.json({

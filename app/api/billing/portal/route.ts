@@ -24,8 +24,11 @@ import {
   billingCurrencyConfig,
   billingNotConnectedResponse,
   buildPortalPayload,
+  hasDedicatedWorkspaceSessionSecret,
   isBillingConfigured,
   isBillingLive,
+  isBillingLiveRequested,
+  liveBillingBlockedResponse,
   portalPayloadToFormBody,
 } from "@/lib/billing";
 import { authorizeWorkspaceRequest } from "@/lib/workspace-session";
@@ -47,10 +50,13 @@ export async function GET(req: Request) {
       "POST /api/billing/portal with your signed workspace-session cookie (POST /api/billing/session issues it; the pricing page does this). No cookie answers 401; a mismatched workspace_id answers 403.",
       "Without STRIPE_SECRET_KEY the route answers 503 billing_not_connected.",
       "With the key set but KEYSENTRY_BILLING_LIVE unset, it returns a dry-run of the exact Stripe payload and cancels nothing.",
-      "With KEYSENTRY_BILLING_LIVE=1 it creates a Stripe Billing Portal session; cancelling there downgrades the plan via the customer.subscription.deleted webhook.",
+      "With KEYSENTRY_BILLING_LIVE=1 AND the dedicated KEYSENTRY_WORKSPACE_SESSION_SECRET (32+ chars) it creates a Stripe Billing Portal session; the flag without that secret fails closed (503 dedicated_workspace_session_secret_required). Cancelling there downgrades the plan via the customer.subscription.deleted webhook.",
     ],
     billing_connected: isBillingConfigured(),
     billing_live: isBillingLive(),
+    billing_live_requested: isBillingLiveRequested(),
+    dedicated_workspace_session_secret_configured:
+      hasDedicatedWorkspaceSessionSecret(),
     currency: billingCurrencyConfig(),
   });
 }
@@ -76,6 +82,11 @@ export async function POST(req: Request) {
   if (!isBillingConfigured()) {
     return billingNotConnectedResponse();
   }
+  // Live requested without the dedicated session secret: fail
+  // closed (503) before any Stripe call. Dry-run (flag unset) is
+  // unchanged — liveBillingBlockedResponse is null then.
+  const liveBlocked = liveBillingBlockedResponse();
+  if (liveBlocked) return liveBlocked;
 
   if (!isBillingLive()) {
     // Dry-run scaffold: no Stripe call, no DB read, nothing

@@ -89,6 +89,18 @@ export function isWorkspaceSessionConfigured(): boolean {
   return signingKey() !== null;
 }
 
+/** True only when the DEDICATED session secret is set and long
+ * enough (>= 32 chars). A fallback-derived signing key (above) is
+ * enough to issue/verify cookies for Preview and dry-run billing,
+ * but live billing is code-gated on this: rotating an unrelated
+ * fallback secret must never silently invalidate — or be the only
+ * thing protecting — the identity a real charge is bound to.
+ * Reveals nothing about the secret's value. */
+export function hasDedicatedWorkspaceSessionSecret(): boolean {
+  const dedicated = process.env[DEDICATED_SECRET_ENV]?.trim();
+  return Boolean(dedicated && dedicated.length >= 32);
+}
+
 /** A fresh server-generated per-customer workspace id. */
 export function newWorkspaceId(): string {
   return `ws_${randomUUID()}`;

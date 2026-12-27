@@ -16,6 +16,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   authorizeWorkspaceRequest,
+  hasDedicatedWorkspaceSessionSecret as sessionHasDedicatedSecret,
   isWorkspaceSessionConfigured,
   newWorkspaceId,
   readWorkspaceSession,
@@ -24,9 +25,12 @@ import {
 } from "../lib/workspace-session.ts";
 import {
   billingNotConnectedResponse,
+  hasDedicatedWorkspaceSessionSecret as billingHasDedicatedSecret,
   isBillingConfigured,
   isBillingLive,
+  isBillingLiveRequested,
   isCustomerWorkspaceId,
+  liveBillingBlockedResponse,
 } from "../lib/billing.ts";
 import { defaultWorkspacePlan, getPlan } from "../lib/plans.ts";
 
@@ -244,6 +248,15 @@ await check("checkout stays fail-closed: session gate, then not-connected/dry-ru
     assert.ok(body.includes("authorizeWorkspaceRequest"), rel);
     assert.ok(body.includes("claimedWorkspaceId"), rel);
     assert.ok(body.includes("isBillingLive()"), rel);
+    // Live mode is code-gated on the dedicated session secret:
+    // both Stripe-calling routes consult the fail-closed block
+    // before the dry-run/live branch.
+    assert.ok(body.includes("liveBillingBlockedResponse()"), rel);
+    assert.ok(
+      body.indexOf("liveBillingBlockedResponse()") <
+        body.indexOf("if (!isBillingLive())"),
+      rel,
+    );
     assert.ok(body.includes('"dry-run"'), rel);
     assert.ok(!body.includes("isCustomerWorkspaceId(workspaceId)"), rel);
   }
@@ -280,6 +293,44 @@ await check("routes wire the cookie scope; caller-named workspace never trusted"
   assert.ok(pricing.includes("/api/billing/session"));
   assert.ok(!pricing.includes("crypto.randomUUID"));
   assert.ok(pricing.includes("keysentry-workspace-id"));
+});
+
+await check("fallback-signed cookie works for dry-run but can never go live", async () => {
+  clearEnv();
+  // Fallback derivation only (no dedicated secret): cookie issues
+  // and authorizes, exactly as Preview needs today.
+  process.env.GEMINI_API_KEY = "fallback-secret-material-0123456789";
+  assert.equal(isWorkspaceSessionConfigured(), true);
+  const fallbackCookie = workspaceSessionCookie(ownWorkspace, req());
+  assert.equal(
+    authorizeWorkspaceRequest(req({ cookie: cookieHeader(fallbackCookie) }), null).ok,
+    true,
+  );
+  // Even with the live flag flipped, effective live stays off and
+  // checkout/portal answer the 503 block — Stripe is never called.
+  process.env.KEYSENTRY_BILLING_LIVE = "1";
+  // The duplicated dedicated-secret checks (billing + session)
+  // must agree in every env shape.
+  assert.equal(billingHasDedicatedSecret(), sessionHasDedicatedSecret());
+  assert.equal(billingHasDedicatedSecret(), false);
+  assert.equal(isBillingLiveRequested(), true);
+  assert.equal(isBillingLive(), false);
+  const blocked = liveBillingBlockedResponse();
+  assert.equal(blocked.status, 503);
+  assert.equal(
+    (await blocked.json()).error,
+    "dedicated_workspace_session_secret_required",
+  );
+  clearEnv();
+  process.env.KEYSENTRY_WORKSPACE_SESSION_SECRET =
+    "test-workspace-session-secret-0123456789abcdef";
+  assert.equal(billingHasDedicatedSecret(), sessionHasDedicatedSecret());
+  assert.equal(billingHasDedicatedSecret(), true);
+  process.env.KEYSENTRY_WORKSPACE_SESSION_SECRET = "too-short";
+  assert.equal(billingHasDedicatedSecret(), sessionHasDedicatedSecret());
+  assert.equal(billingHasDedicatedSecret(), false);
+  process.env.KEYSENTRY_WORKSPACE_SESSION_SECRET =
+    "test-workspace-session-secret-0123456789abcdef";
 });
 
 restoreEnv();

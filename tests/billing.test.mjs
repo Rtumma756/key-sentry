@@ -22,8 +22,11 @@ import {
   buildPortalPayload,
   checkoutPayloadToFormBody,
   friendlyCheckoutError,
+  hasDedicatedWorkspaceSessionSecret,
   isBillingConfigured,
   isBillingLive,
+  isBillingLiveRequested,
+  liveBillingBlockedResponse,
   isCustomerWorkspaceId,
   isWebhookConfigured,
   portalPayloadToFormBody,
@@ -59,6 +62,7 @@ const ENV_KEYS = [
   "KEYSENTRY_APP_URL",
   "KEYSENTRY_BILLING_LIVE",
   "KEYSENTRY_BILLING_CURRENCY",
+  "KEYSENTRY_WORKSPACE_SESSION_SECRET",
 ];
 const savedEnv = Object.fromEntries(
   ENV_KEYS.map((k) => [k, process.env[k]]),
@@ -87,6 +91,43 @@ await check("checkout without env -> 503 billing_not_connected", async () => {
   assert.equal(body.free_layer_unaffected, true);
   assert.match(BILLING_SETUP_INSTRUCTIONS, /redeploy/);
   assert.throws(() => requireBillingConfigured(), BillingNotConfigured);
+  restoreEnv();
+});
+
+await check("live mode gated on dedicated session secret (fail-closed, dry-run unchanged)", async () => {
+  clearBillingEnv();
+  // Dry-run default: no flag -> not live, no block (routes dry-run).
+  assert.equal(isBillingLiveRequested(), false);
+  assert.equal(isBillingLive(), false);
+  assert.equal(hasDedicatedWorkspaceSessionSecret(), false);
+  assert.equal(liveBillingBlockedResponse(), null);
+  // Flag set, dedicated secret missing: requested but NOT live, and
+  // the explicit 503 block answers before any Stripe call.
+  process.env.KEYSENTRY_BILLING_LIVE = "1";
+  assert.equal(isBillingLiveRequested(), true);
+  assert.equal(isBillingLive(), false);
+  const blocked = liveBillingBlockedResponse();
+  assert.equal(blocked.status, 503);
+  const body = await blocked.json();
+  assert.equal(body.error, "dedicated_workspace_session_secret_required");
+  assert.match(body.message, /KEYSENTRY_WORKSPACE_SESSION_SECRET/);
+  assert.match(body.message, /No charge was made/);
+  assert.equal(body.free_layer_unaffected, true);
+  // Too-short dedicated secret still fails closed (no fallback).
+  process.env.KEYSENTRY_WORKSPACE_SESSION_SECRET = "too-short";
+  assert.equal(hasDedicatedWorkspaceSessionSecret(), false);
+  assert.equal(isBillingLive(), false);
+  assert.equal(liveBillingBlockedResponse().status, 503);
+  // Dedicated secret present (>= 32 chars): gate passes.
+  process.env.KEYSENTRY_WORKSPACE_SESSION_SECRET =
+    "test-dedicated-session-secret-0123456789";
+  assert.equal(hasDedicatedWorkspaceSessionSecret(), true);
+  assert.equal(isBillingLive(), true);
+  assert.equal(liveBillingBlockedResponse(), null);
+  // Secret present but flag unset: still dry-run, never live.
+  delete process.env.KEYSENTRY_BILLING_LIVE;
+  assert.equal(isBillingLive(), false);
+  assert.equal(liveBillingBlockedResponse(), null);
   restoreEnv();
 });
 
