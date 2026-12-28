@@ -37,6 +37,12 @@ const SECURITY_HEADERS = [
     key: "Strict-Transport-Security",
     value: "max-age=63072000; includeSubDomains",
   },
+  // Dec 28, 2026 Preview round 3: parity with the other production apps,
+  // which already send COOP+CORP same-origin. No window.open/opener flow
+  // exists in the app (checkout/portal are top-level navigations, billing
+  // stays gated off), so same-origin does not break a popup return path.
+  { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+  { key: "Cross-Origin-Resource-Policy", value: "same-origin" },
 ];
 
 const nextConfig: NextConfig = {

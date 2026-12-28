@@ -82,7 +82,7 @@ await check("raw text cap (webhook) keeps exact bytes under cap, 413 over", asyn
   assert.equal(big.response.status, 413);
 });
 
-await check("security headers configured: CSP, nosniff, frame, referrer, permissions, HSTS", () => {
+await check("security headers configured: CSP, nosniff, frame, referrer, permissions, HSTS, COOP, CORP", () => {
   const cfg = src("next.config.ts");
   for (const needle of [
     "Content-Security-Policy",
@@ -97,6 +97,8 @@ await check("security headers configured: CSP, nosniff, frame, referrer, permiss
     "Permissions-Policy",
     "microphone=(self)",
     "Strict-Transport-Security",
+    "Cross-Origin-Opener-Policy",
+    "Cross-Origin-Resource-Policy",
     // Genie Live + client-side GitHub scan stay reachable under CSP.
     "wss://generativelanguage.googleapis.com",
     "https://api.github.com",
