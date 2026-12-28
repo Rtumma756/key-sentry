@@ -31,7 +31,10 @@ const SECURITY_HEADERS = [
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   {
     key: "Permissions-Policy",
-    value: "camera=(), geolocation=(), payment=(), microphone=(self)",
+    // Dec 28, 2026 Preview round 5: broad deny parity (Pilotfolio pattern);
+    // microphone=(self) preserved for Genie Talk, billing stays OFF.
+    value:
+      "camera=(), microphone=(self), geolocation=(), payment=(), usb=(), bluetooth=(), serial=(), midi=(), display-capture=()",
   },
   {
     key: "Strict-Transport-Security",

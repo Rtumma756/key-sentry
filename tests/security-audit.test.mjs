@@ -96,6 +96,7 @@ await check("security headers configured: CSP, nosniff, frame, referrer, permiss
     "Referrer-Policy",
     "Permissions-Policy",
     "microphone=(self)",
+    "camera=(), microphone=(self), geolocation=(), payment=(), usb=(), bluetooth=(), serial=(), midi=(), display-capture=()",
     "Strict-Transport-Security",
     "Cross-Origin-Opener-Policy",
     "Cross-Origin-Resource-Policy",
