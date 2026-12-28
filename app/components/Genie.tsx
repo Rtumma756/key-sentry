@@ -262,7 +262,7 @@ export default function Genie({ ctx }: { ctx: GenieContext }) {
   }, [talkMessages, thinking, liveTranscript]);
 
   // Stop everything on unmount.
-  useEffect(() => () => stopAll(), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => stopAll(), []);
 
   /** Talk-only counterpart of a chat push: turns for the current Talk
    * session, kept in memory and wiped when the session ends. Never

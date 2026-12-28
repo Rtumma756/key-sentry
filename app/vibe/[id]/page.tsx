@@ -5,6 +5,7 @@
 // "share this report" copy button. Masked-only, always.
 
 import { use, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import AppShell from "../../components/AppShell";
 import { useToast } from "../../components/Toast";
 
@@ -103,7 +104,7 @@ export default function VibeReportPage({
           <h1>Report not found</h1>
           <p role="alert">{error}</p>
         </header>
-        <p><a href="/vibe">Run a new scan →</a></p>
+        <p><Link href="/vibe">Run a new scan →</Link></p>
       </main>
       </AppShell>
     );
@@ -258,7 +259,7 @@ export default function VibeReportPage({
           shown. Fingerprints are SHA-256 (first 16 hex chars).
         </p>
         <p>
-          <a href="/vibe">Scan another repo →</a>
+          <Link href="/vibe">Scan another repo →</Link>
         </p>
       </div>
     </main>
