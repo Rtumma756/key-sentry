@@ -149,15 +149,21 @@ const FALLBACK_RE =
   /(api[_-]?key|apikey|access[_-]?token|secret|password|passwd|auth[_-]?token|private[_-]?key)\s*[:=]\s*["']?([A-Za-z0-9_\-./+=]{16,})/gi;
 
 function resolveOverlaps(matches: SecretMatch[]): SecretMatch[] {
+  // Provider-regex/context matches are selected before generic
+  // entropy captures (whose charset can start earlier and run past
+  // the real key); within each class, earlier start then longest wins.
   const ordered = [...matches].sort(
-    (a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start),
+    (a, b) =>
+      Number(a.via === "entropy") - Number(b.via === "entropy") ||
+      a.start - b.start ||
+      (b.end - b.start) - (a.end - a.start),
   );
   const kept: SecretMatch[] = [];
   for (const m of ordered) {
     if (kept.some((k) => !(m.end <= k.start || m.start >= k.end))) continue;
     kept.push(m);
   }
-  return kept;
+  return kept.sort((a, b) => a.start - b.start);
 }
 
 function classifyContext(line: string): [string, string, string] {
@@ -168,7 +174,8 @@ function classifyContext(line: string): [string, string, string] {
   return ["Unknown (generic)", "Generic API key/token", ""];
 }
 
-function entropyFallback(line: string): SecretMatch | null {
+function entropyFallbacks(line: string): SecretMatch[] {
+  const found: SecretMatch[] = [];
   const re = new RegExp(FALLBACK_RE.source, "gi");
   let m: RegExpExecArray | null;
   while ((m = re.exec(line)) !== null) {
@@ -180,12 +187,12 @@ function entropyFallback(line: string): SecretMatch | null {
     if (shannonEntropy(value) < ENTROPY_THRESHOLD) continue;
     const [provider, credType, consoleUrl] = classifyContext(line);
     const start = m.index + m[0].indexOf(m[2]);
-    return {
+    found.push({
       provider, credType, value, start, end: start + value.length,
       consoleUrl, severity: "medium", via: "entropy",
-    };
+    });
   }
-  return null;
+  return found;
 }
 
 /** Scan one line using patterns from detector-patterns.json. */
@@ -216,12 +223,9 @@ export function scanLineWithPatterns(
       if (value.length === 0) re.lastIndex++;
     }
   }
-  const resolved = resolveOverlaps(matches);
-  if (resolved.length === 0) {
-    const fallback = entropyFallback(line);
-    if (fallback) resolved.push(fallback);
-  }
-  return resolved;
+  // Merge generic entropy hits even alongside provider-regex keys —
+  // a line can carry both (see lib/detectors.ts scanLine).
+  return resolveOverlaps([...matches, ...entropyFallbacks(line)]);
 }
 
 // ---------------------------------------------------------------------------
@@ -423,7 +427,8 @@ export function scanVibeFileSecrets(
   const findings: VibeFinding[] = [];
   const seen = new Set<string>();
   text.split("\n").forEach((line, idx) => {
-    for (const m of scanLineWithPatterns(line, patterns)) {
+    const lineMatches = scanLineWithPatterns(line, patterns);
+    for (const m of lineMatches) {
       if (seen.has(m.value)) continue;
       seen.add(m.value);
       findings.push({
@@ -432,7 +437,7 @@ export function scanVibeFileSecrets(
         severity: m.severity,
         file: path,
         line: idx + 1,
-        evidence: safeEvidence(line, [m]),
+        evidence: safeEvidence(line, lineMatches),
         fix:
           "This secret key is visible in the code — anyone who sees the " +
           "project can copy it and use it as you. Revoke it now at " +

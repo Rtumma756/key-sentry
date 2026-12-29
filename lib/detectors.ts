@@ -90,15 +90,21 @@ export interface RawMatch {
 }
 
 function resolveOverlaps(matches: RawMatch[]): RawMatch[] {
+  // Provider-regex/context matches are selected before generic
+  // entropy captures (whose charset can start earlier and run past
+  // the real key); within each class, earlier start then longest wins.
   const ordered = [...matches].sort(
-    (a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start),
+    (a, b) =>
+      Number(a.via === "entropy") - Number(b.via === "entropy") ||
+      a.start - b.start ||
+      (b.end - b.start) - (a.end - a.start),
   );
   const kept: RawMatch[] = [];
   for (const m of ordered) {
     if (kept.some((k) => !(m.end <= k.start || m.start >= k.end))) continue;
     kept.push(m);
   }
-  return kept;
+  return kept.sort((a, b) => a.start - b.start);
 }
 
 function classifyContext(line: string): [string, string, string] {
@@ -109,7 +115,8 @@ function classifyContext(line: string): [string, string, string] {
   return ["Unknown (generic)", "Generic API key/token", ""];
 }
 
-function entropyFallback(line: string): RawMatch | null {
+function entropyFallbacks(line: string): RawMatch[] {
+  const found: RawMatch[] = [];
   const re = new RegExp(FALLBACK_RE.source, "gi");
   let m: RegExpExecArray | null;
   while ((m = re.exec(line)) !== null) {
@@ -119,7 +126,7 @@ function entropyFallback(line: string): RawMatch | null {
     if (PLACEHOLDER_WORDS.some((w) => lowered.includes(w))) continue;
     if (shannonEntropy(value) < ENTROPY_THRESHOLD) continue;
     const [provider, credType, consoleUrl] = classifyContext(line);
-    return {
+    found.push({
       provider,
       credType,
       value,
@@ -128,9 +135,9 @@ function entropyFallback(line: string): RawMatch | null {
       consoleUrl,
       severity: "medium",
       via: "entropy",
-    };
+    });
   }
-  return null;
+  return found;
 }
 
 /** Return all credential candidates found in one line of text. */
@@ -157,12 +164,11 @@ export function scanLine(line: string): RawMatch[] {
       if (m[0].length === 0) re.lastIndex++;
     }
   }
-  const resolved = resolveOverlaps(matches);
-  if (resolved.length === 0) {
-    const fallback = entropyFallback(line);
-    if (fallback) resolved.push(fallback);
-  }
-  return resolved;
+  // Generic entropy hits are merged even when a provider-regex key is
+  // present: a line can carry both, and skipping the fallback missed
+  // (and left unmasked in maskLine) every generic secret after the
+  // first match. Overlaps resolve in favour of the provider match.
+  return resolveOverlaps([...matches, ...entropyFallbacks(line)]);
 }
 
 export function providerNames(): string[] {
