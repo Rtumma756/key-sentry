@@ -51,7 +51,18 @@ const SECURITY_HEADERS = [
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   async headers() {
-    return [{ source: "/:path*", headers: SECURITY_HEADERS }];
+    return [
+      { source: "/:path*", headers: SECURITY_HEADERS },
+      {
+        // Dec 28, 2026 Preview round 6: every API response is sensitive or
+        // per-user (vault reveal/rotate, billing session/plan, audit/match
+        // exports, Genie ephemeral token/TTS) and none is cacheable by
+        // design — no route sets a public/s-maxage Cache-Control. Billing
+        // stays OFF; pages unchanged.
+        source: "/api/:path*",
+        headers: [{ key: "Cache-Control", value: "no-store" }],
+      },
+    ];
   },
 };
 

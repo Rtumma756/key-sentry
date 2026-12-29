@@ -100,6 +100,9 @@ await check("security headers configured: CSP, nosniff, frame, referrer, permiss
     "Strict-Transport-Security",
     "Cross-Origin-Opener-Policy",
     "Cross-Origin-Resource-Policy",
+    // Dec 28, 2026 Preview round 6: API responses no-store (vault/billing/token).
+    'source: "/api/:path*"',
+    '{ key: "Cache-Control", value: "no-store" }',
     // Genie Live + client-side GitHub scan stay reachable under CSP.
     "wss://generativelanguage.googleapis.com",
     "https://api.github.com",
