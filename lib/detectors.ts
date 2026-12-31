@@ -75,8 +75,11 @@ const CONTEXT_PROVIDERS: Array<[string, string, string, string]> = [
   ["replicate", "Replicate", "API token (entropy-detected)", "https://replicate.com/account/api-tokens"],
 ];
 
+// Optional quotes around the key name so the JSON form
+// ({"api_key":"…"}) matches too; placeholder + entropy gates below
+// still decide whether the value is reported.
 const FALLBACK_RE =
-  /(api[_-]?key|apikey|access[_-]?token|secret|password|passwd|auth[_-]?token|private[_-]?key)\s*[:=]\s*["']?([A-Za-z0-9_\-./+=]{16,})/i;
+  /["']?(api[_-]?key|apikey|access[_-]?token|secret|password|passwd|auth[_-]?token|private[_-]?key)["']?\s*[:=]\s*["']?([A-Za-z0-9_\-./+=]{16,})/i;
 
 export interface RawMatch {
   provider: string;
@@ -107,36 +110,90 @@ function resolveOverlaps(matches: RawMatch[]): RawMatch[] {
   return kept.sort((a, b) => a.start - b.start);
 }
 
-function classifyContext(line: string): [string, string, string] {
+// Per-match provider classification: only the context window around
+// THIS match counts — the text since the previous generic value (or
+// line start) up to this value, nearest provider keyword wins. The
+// old whole-line scan labelled every generic on a line with the
+// first provider in list order, so e.g. mistral + cohere on one line
+// both pointed at the Mistral console. Trailing context
+// (api_key=… # mistral) is used only when the preceding window has
+// no provider, and stops at the next generic assignment; a provider
+// name attached to that next assignment (…,"cohere_ before its
+// api_key) belongs to the next secret, not this one.
+function classifyContext(
+  line: string,
+  valueStart: number,
+  valueEnd: number,
+  prevValueEnd: number,
+  nextMatchStart: number | undefined,
+): [string, string, string] {
   const low = line.toLowerCase();
-  for (const [keyword, provider, credType, consoleUrl] of CONTEXT_PROVIDERS) {
-    if (low.includes(keyword)) return [provider, credType, consoleUrl];
-  }
+  const before = low.slice(prevValueEnd, valueStart);
+  let best: { end: number; order: number; entry: [string, string, string] } | null = null;
+  CONTEXT_PROVIDERS.forEach(([keyword, provider, credType, consoleUrl], order) => {
+    const idx = before.lastIndexOf(keyword);
+    if (idx < 0) return;
+    const end = idx + keyword.length;
+    if (!best || end > best.end || (end === best.end && order < best.order)) {
+      best = { end, order, entry: [provider, credType, consoleUrl] };
+    }
+  });
+  if (best) return (best as { entry: [string, string, string] }).entry;
+  const after = low.slice(valueEnd, nextMatchStart ?? line.length);
+  let nearest: { idx: number; order: number; entry: [string, string, string] } | null = null;
+  CONTEXT_PROVIDERS.forEach(([keyword, provider, credType, consoleUrl], order) => {
+    let idx = after.indexOf(keyword);
+    while (
+      idx >= 0 &&
+      nextMatchStart !== undefined &&
+      /^[_-]*$/.test(after.slice(idx + keyword.length))
+    ) {
+      idx = after.indexOf(keyword, idx + 1);
+    }
+    if (idx < 0) return;
+    if (!nearest || idx < nearest.idx || (idx === nearest.idx && order < nearest.order)) {
+      nearest = { idx, order, entry: [provider, credType, consoleUrl] };
+    }
+  });
+  if (nearest) return (nearest as { entry: [string, string, string] }).entry;
   return ["Unknown (generic)", "Generic API key/token", ""];
 }
 
 function entropyFallbacks(line: string): RawMatch[] {
-  const found: RawMatch[] = [];
+  // Collect every raw assignment first (accepted or not) so each
+  // match's context window is bounded by its neighbours.
+  const raw: Array<{ value: string; start: number; end: number; index: number }> = [];
   const re = new RegExp(FALLBACK_RE.source, "gi");
   let m: RegExpExecArray | null;
   while ((m = re.exec(line)) !== null) {
     const value = m[2].replace(/["' ]/g, "");
-    if (value.length < MIN_GENERIC_LENGTH) continue;
-    const lowered = value.toLowerCase();
-    if (PLACEHOLDER_WORDS.some((w) => lowered.includes(w))) continue;
-    if (shannonEntropy(value) < ENTROPY_THRESHOLD) continue;
-    const [provider, credType, consoleUrl] = classifyContext(line);
+    const start = m.index + m[0].length - m[2].length;
+    raw.push({ value, start, end: start + value.length, index: m.index });
+  }
+  const found: RawMatch[] = [];
+  raw.forEach((r, i) => {
+    if (r.value.length < MIN_GENERIC_LENGTH) return;
+    const lowered = r.value.toLowerCase();
+    if (PLACEHOLDER_WORDS.some((w) => lowered.includes(w))) return;
+    if (shannonEntropy(r.value) < ENTROPY_THRESHOLD) return;
+    const [provider, credType, consoleUrl] = classifyContext(
+      line,
+      r.start,
+      r.end,
+      i > 0 ? raw[i - 1].end : 0,
+      raw[i + 1]?.index,
+    );
     found.push({
       provider,
       credType,
-      value,
-      start: m.index + m[0].indexOf(m[2]),
-      end: m.index + m[0].indexOf(m[2]) + value.length,
+      value: r.value,
+      start: r.start,
+      end: r.end,
       consoleUrl,
       severity: "medium",
       via: "entropy",
     });
-  }
+  });
   return found;
 }
 
